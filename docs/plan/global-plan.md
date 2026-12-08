@@ -71,14 +71,14 @@ Public requirement that still applies here: OpenMarket's public write path (appl
 
 ### M6: Release and go-live
 1. ☐ Release PR (`Version: minor`, the only one), with notes and the Linux x64 installers (`.deb` primary, `.AppImage` fallback). The Linux package passing the old-Ubuntu smoke launch is the release gate for go-live. Windows and macOS builds stay in CI but aren't go-live targets.
-2. ☐ Rehearse go-live on a clean machine or VM running the same old Ubuntu release as the shop (not only CI's ubuntu-latest), with the Linux build: install the release, configure the shop profile, issuer and printer, make a first sale, print the ticket, check the invoice number, check that the VeriFactu chain starts (first registration with no previous hash, stored locally), and take a manual backup copied to USB. Then the maintainer runs go-live at the production shop.
+2. ☐ Once M4 (VeriFactu local-only) is done, rehearse go-live on the shop's old Ubuntu machine (or a machine or VM with the same release, not only CI's ubuntu-latest), with the Linux build: install the release, configure the shop profile, issuer and printer, make a first sale, print the ticket, check the invoice number, check that the VeriFactu chain starts (first registration with no previous hash, stored locally), and take a manual backup copied to USB. Then the maintainer runs go-live at the production shop.
 - Checklist item (not an issue): ☐ Command-line tools on the shop machine (for example `npm run backup` or the restore CLI) run through the packaged app, for example with `ELECTRON_RUN_AS_NODE=1` and the bundled runtime, or as an in-app action, so they don't depend on a system Node.
 
 External tools, such as the private import, run on the same Linux machine and write only through the public use cases.
 
 ### Old Ubuntu compatibility risks
 
-The shop machine runs **old Ubuntu (exact release to confirm with `lsb_release -a` and `ldd --version`)**, x64, installed by the maintainer.
+The shop machine runs **old Ubuntu (exact release to confirm with `lsb_release -a`)**, x64, installed by the maintainer.
 
 - **Electron:** the app uses Electron 44, whose Chromium needs a recent glibc and system libraries (GTK 3, NSS, libgbm). The `.deb` and `.AppImage` may not start on an old Ubuntu release. Covered by the M1 checklist item: a CI smoke-launch job in a container of the matching old Ubuntu release, as a go-live release gate. If it fails, the options are upgrading the shop OS (the maintainer's decision, `needs-human-review`) or pinning an older Electron line.
 - **Node runtime:** the official Node 22 and 24 binaries need glibc 2.28 or newer, and `node:sqlite` needs Node 22.5 or newer. Command-line tools on the shop machine therefore shouldn't depend on a system Node; they run through the packaged app (M6 checklist item).
@@ -101,13 +101,13 @@ The shop machine runs **old Ubuntu (exact release to confirm with `lsb_release -
 1. **Local-only legality.** Storing registrations without sending is fine for development. In production, the law's "NO VERI*FACTU" mode also needs an electronic signature on each record and an event log. **Default: build local-only now, and switch on AEAT sending (VERI*FACTU mode, which has lighter obligations) before go-live. Decide at the end of M4.**
 2. **Off-machine backups.** **A local copy in `~/.config/OpenMarket/backups/` plus an optional USB copy at `/media/<user>/<label>/`; no cloud for now.**
 3. **Plugins screen scope.** **Only P2, P5 and P6 before go-live.**
-4. **Go-live target.** **Rehearsal after M4, then go-live whenever the maintainer is ready, well before 6 Oct 2028.**
 
 ### Resolved
 
 - **VeriFactu deadline (company or autónoma).** Resolved: the deadline no longer depends on the shop's legal form. It is a single date, before 6 Oct 2028, under Real Decreto-ley 43/2026 (BOE 25 Nov 2026).
 - **Branch protection.** Done: `ci-ok` is required in the `protected` ruleset and auto-merge is enabled.
-- **Shop machine OS.** Resolved: the shop machine runs old Ubuntu (exact release to confirm with `lsb_release -a` and `ldd --version`), x64, installed by the maintainer. Go-live installer: the Linux x64 `.deb` (primary) or `.AppImage` (fallback, needs no FUSE 2). Windows and macOS builds stay in CI but aren't go-live targets.
+- **Go-live target.** Resolved, with no target month: do a rehearsal on the shop's old Ubuntu machine once M4 (VeriFactu local-only) is done. Go-live follows whenever the maintainer is ready, well before 6 Oct 2028 (the VeriFactu deadline above).
+- **Shop machine OS.** Resolved: the shop machine runs old Ubuntu (exact release to confirm with `lsb_release -a`), x64, installed by the maintainer. Go-live installer: the Linux x64 `.deb` (primary) or `.AppImage` (fallback, needs no FUSE 2). Windows and macOS builds stay in CI but aren't go-live targets.
 
 ### Moved
 
