@@ -1,7 +1,7 @@
 # OpenMarket global plan
 
 Owner: Victor. Agents implement, PRs merge when CI is green, and Victor reviews afterwards. **This file is what Victor reviews.** Update it in a docs-only PR when the plan changes.
-Queue: the "Agent queue" issue (pinned). Agents work through it from top to bottom.
+Queue: the pinned "Agent queue" issue, #199. Agents work through it from top to bottom.
 
 ## 1. Final goal and definition of done
 
