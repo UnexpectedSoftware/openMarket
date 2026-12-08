@@ -13,7 +13,7 @@ Done means all of these are true:
 - [ ] **Selling:** sales, payments, stock and reports work on the shop machine at 1024×700 and up, with no horizontal scroll and touch-sized controls.
 - [ ] **Durable data:** every change is on disk (SQLite, WAL, `synchronous=FULL`), with automatic, verified backups, a tested restore, and an optional copy to a USB folder.
 - [ ] **VeriFactu plugin:** installed and configured (producer name and NIF are required settings). On every invoice and cancellation it generates, chains and **stores** the registration locally. Sending to the AEAT is **off** and comes later behind a setting.
-- [ ] **Release:** a tagged, installable release (`v1.x.0`, installers for the shop's OS) built and smoke-launched by CI.
+- [ ] **Release:** a tagged, installable release (`v1.x.0`) built and smoke-launched by CI. For go-live, the Linux x64 `.deb` is the primary installer and the `.AppImage` the fallback, and both pass the old-Ubuntu smoke launch (see "Old Ubuntu compatibility risks").
 - [ ] The architecture rules hold (architecture test green), and every change shipped with automated checks (section 4).
 
 ## 2. Current state (master `d4b04cf`, plugin `1151f5e`, 8 Dec 2026)
@@ -27,7 +27,7 @@ Done means all of these are true:
 | Plugins (core) | Folder loader, `register(context)`, durable event bus, secrets in OS storage, status rule in the domain (P1, #188) | Plugins screen P2+ (`docs/design/plans/plugins-screen.md`), receipt slots (#105, #103) |
 | VeriFactu plugin | Phases 1–3: manifest, migrations, SHA-256 chain matching the AEAT vectors, registration XML stored inside the sale transaction | Producer settings (plugin #10), QR and receipt block (#4), settings validation (#5), local-only e2e (#6). Sending (#3) is deferred |
 | Persistence | Everything already on disk: one SQLite file `<userData>/openmarket.sqlite` (`node:sqlite`), images in folders beside it. Nothing is kept only in memory (Redux holds screen state only) | No PRAGMAs (no WAL, no `foreign_keys`, no `busy_timeout`). Ad-hoc `migrate*` functions in `SqliteConnection.js`. **No backups, no restore** |
-| Feedback loop | CI: typecheck, unit + architecture + integration tests, Playwright on Electron under xvfb (16 specs), 3-OS packaging + smoke launch, CRAP and duplication reports (report-only), the `Version:` gate, `ci-ok` | Responsive checks on only 2 screens (Cobrar, Informes). No visual regression. No Playwright retries, traces or failure artifacts. No real-data guard. `publish` re-uploads (`--clobber`) to the current release on every master push |
+| Feedback loop | CI: typecheck, unit + architecture + integration tests, Playwright on Electron under xvfb (16 specs), 3-OS packaging + smoke launch, CRAP and duplication reports (report-only), the `Version:` gate, `ci-ok` | Responsive checks on only 2 screens (Cobrar, Informes). No visual regression. No Playwright retries, traces or failure artifacts. No real-data guard. No smoke launch on the shop's old Ubuntu release. `publish` re-uploads (`--clobber`) to the current release on every master push |
 | Domain-event tech debt | Works | #58–#62 (not blocking go-live) |
 
 ## 3. Milestones
@@ -40,9 +40,11 @@ Agent-sized means one PR that can be verified on its own. ✅ = `agent-ready` is
 3. ✅ #174 Layout assertions on every main screen at 1024×700, 1366×768 and 1920×1080
 4. ✅ #190 Visual regression baselines for key screens
 5. ✅ #191 Publish a release only when the version changes
+- Checklist item (not an issue): ☐ CI smoke-launch job that runs the Linux x64 `.deb` and `.AppImage` inside a container of the shop's old Ubuntu release, under xvfb. It is a go-live release gate. If it fails, the options are upgrading the shop OS (the maintainer's decision, `needs-human-review`) or pinning an older Electron line.
 
 ### M2: Persistence and backups (openMarket)
 Approach: keep embedded SQLite (one file, no server for the shop to look after) and make it durable. WAL with `synchronous=FULL` and an integrity check on start. One ordered migration runner. Online `backup()` copies plus images, verified with `integrity_check`, with retention. Backups on startup, daily and before migrations, before external data loads and before restores. Restore swaps files on the next start, after a safety copy. Optional copy to a USB folder.
+Paths on the shop machine: user data and backups live under `~/.config/OpenMarket/`, for example `~/.config/OpenMarket/openmarket.sqlite` plus the `backups/` folder beside it. Backups use the app's own SQLite online `backup()`, not a system `sqlite3` or other system tools. An optional USB copy goes to a mounted path such as `/media/<user>/<label>/`.
 6. ✅ #192 SQLite durability settings and startup integrity check
 7. ✅ #193 Ordered migration runner
 8. ✅ #194 Backup capability (use case, store, retention, `npm run backup`)
@@ -68,8 +70,20 @@ Public requirement that still applies here: OpenMarket's public write path (appl
 #96 void/rectify instead of delete → #90 ticket series → #93 time zones → #79 touch targets and steppers → #66 one price format → #88 Spanish copy → #97 quick stock adding → #67 fonts → #69 Electron menu → #99 error logs → #58–#62 event debt (after go-live). Each one gets rewritten as `agent-ready` when M4 is nearly done.
 
 ### M6: Release and go-live
-1. ☐ Release PR (`Version: minor`, the only one), with notes and installers for the shop's OS
-2. ☐ Rehearse go-live on a clean machine or VM: install the release, configure the shop profile, issuer and printer, make a first sale, print the ticket, check the invoice number, check that the VeriFactu chain starts (first registration with no previous hash, stored locally), and take a manual backup copied to USB. Then the maintainer runs go-live at the production shop
+1. ☐ Release PR (`Version: minor`, the only one), with notes and the Linux x64 installers (`.deb` primary, `.AppImage` fallback). The Linux package passing the old-Ubuntu smoke launch is the release gate for go-live. Windows and macOS builds stay in CI but aren't go-live targets.
+2. ☐ Rehearse go-live on a clean machine or VM running the same old Ubuntu release as the shop (not only CI's ubuntu-latest), with the Linux build: install the release, configure the shop profile, issuer and printer, make a first sale, print the ticket, check the invoice number, check that the VeriFactu chain starts (first registration with no previous hash, stored locally), and take a manual backup copied to USB. Then the maintainer runs go-live at the production shop.
+- Checklist item (not an issue): ☐ Command-line tools on the shop machine (for example `npm run backup` or the restore CLI) run through the packaged app, for example with `ELECTRON_RUN_AS_NODE=1` and the bundled runtime, or as an in-app action, so they don't depend on a system Node.
+
+External tools, such as the private import, run on the same Linux machine and write only through the public use cases.
+
+### Old Ubuntu compatibility risks
+
+The shop machine runs **old Ubuntu (exact release to confirm with `lsb_release -a` and `ldd --version`)**, x64, installed by the maintainer.
+
+- **Electron:** the app uses Electron 44, whose Chromium needs a recent glibc and system libraries (GTK 3, NSS, libgbm). The `.deb` and `.AppImage` may not start on an old Ubuntu release. Covered by the M1 checklist item: a CI smoke-launch job in a container of the matching old Ubuntu release, as a go-live release gate. If it fails, the options are upgrading the shop OS (the maintainer's decision, `needs-human-review`) or pinning an older Electron line.
+- **Node runtime:** the official Node 22 and 24 binaries need glibc 2.28 or newer, and `node:sqlite` needs Node 22.5 or newer. Command-line tools on the shop machine therefore shouldn't depend on a system Node; they run through the packaged app (M6 checklist item).
+- **Backups:** use the app's own SQLite online backup, not system `sqlite3` or tools. On old Ubuntu, a USB drive mounts at `/media/<user>/<label>`.
+- **Rehearsal:** the go-live rehearsal must run on the same old Ubuntu release, not only on CI's ubuntu-latest (M6 step 2).
 
 ## 4. Rules for agents
 
@@ -85,15 +99,15 @@ Public requirement that still applies here: OpenMarket's public write path (appl
 ## 5. Open questions for the maintainer (recommended default in bold)
 
 1. **Local-only legality.** Storing registrations without sending is fine for development. In production, the law's "NO VERI*FACTU" mode also needs an electronic signature on each record and an event log. **Default: build local-only now, and switch on AEAT sending (VERI*FACTU mode, which has lighter obligations) before go-live. Decide at the end of M4.**
-2. **Shop machine OS.** **Assume Windows x64 (NSIS installer).**
-3. **Off-machine backups.** **A local copy plus an optional USB folder; no cloud for now.**
-4. **Plugins screen scope.** **Only P2, P5 and P6 before go-live.**
-5. **Go-live target.** **Rehearsal after M4, then go-live whenever the maintainer is ready, well before 6 Oct 2028.**
+2. **Off-machine backups.** **A local copy in `~/.config/OpenMarket/backups/` plus an optional USB copy at `/media/<user>/<label>/`; no cloud for now.**
+3. **Plugins screen scope.** **Only P2, P5 and P6 before go-live.**
+4. **Go-live target.** **Rehearsal after M4, then go-live whenever the maintainer is ready, well before 6 Oct 2028.**
 
 ### Resolved
 
 - **VeriFactu deadline (company or autónoma).** Resolved: the deadline no longer depends on the shop's legal form. It is a single date, before 6 Oct 2028, under Real Decreto-ley 43/2026 (BOE 25 Nov 2026).
 - **Branch protection.** Done: `ci-ok` is required in the `protected` ruleset and auto-merge is enabled.
+- **Shop machine OS.** Resolved: the shop machine runs old Ubuntu (exact release to confirm with `lsb_release -a` and `ldd --version`), x64, installed by the maintainer. Go-live installer: the Linux x64 `.deb` (primary) or `.AppImage` (fallback, needs no FUSE 2). Windows and macOS builds stay in CI but aren't go-live targets.
 
 ### Moved
 
