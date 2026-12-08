@@ -1,16 +1,17 @@
 # OpenMarket global plan
 
-Owner: Victor. Agents implement, PRs merge when CI is green, and Victor reviews afterwards. **This file is what Victor reviews.** Update it in a docs-only PR when the plan changes.
+Owner: the maintainer. Agents implement, PRs merge when CI is green, and the maintainer reviews afterwards. **This file is what the maintainer reviews.** Update it in a docs-only PR when the plan changes.
 Queue: the pinned "Agent queue" issue, #199. Agents work through it from top to bottom.
+
+**Scope: greenfield-only.** This public repository builds OpenMarket from scratch and never contains migration or data-import code for an earlier system, that system's database schema, or handling of its data. The go-live data import is handled in a private companion repository in the UnexpectedSoftware org, outside this plan's scope.
 
 ## 1. Final goal and definition of done
 
-OpenMarket runs Victor's mother's supermarket day to day, replacing the old system on a **go-live day**.
+OpenMarket runs the production shop day to day, starting from a **go-live day**.
 
 Done means all of these are true:
 - [ ] **Selling:** sales, payments, stock and reports work on the shop machine at 1024×700 and up, with no horizontal scroll and touch-sized controls.
 - [ ] **Durable data:** every change is on disk (SQLite, WAL, `synchronous=FULL`), with automatic, verified backups, a tested restore, and an optional copy to a USB folder.
-- [ ] **Old data:** the shop's data from the old MySQL system has been imported with the in-app "Importar desde el sistema anterior" flow (dry run, validation report, import through use cases, idempotent, backup first, rollback by restore). The totals match the old system.
 - [ ] **VeriFactu plugin:** installed and configured (producer name and NIF are required settings). On every invoice and cancellation it generates, chains and **stores** the registration locally. Sending to the AEAT is **off** and comes later behind a setting.
 - [ ] **Release:** a tagged, installable release (`v1.x.0`, installers for the shop's OS) built and smoke-launched by CI.
 - [ ] The architecture rules hold (architecture test green), and every change shipped with automated checks (section 4).
@@ -26,7 +27,6 @@ Done means all of these are true:
 | Plugins (core) | Folder loader, `register(context)`, durable event bus, secrets in OS storage, status rule in the domain (P1, #188) | Plugins screen P2+ (`docs/design/plans/plugins-screen.md`), receipt slots (#105, #103) |
 | VeriFactu plugin | Phases 1–3: manifest, migrations, SHA-256 chain matching the AEAT vectors, registration XML stored inside the sale transaction | Producer settings (plugin #10), QR and receipt block (#4), settings validation (#5), local-only e2e (#6). Sending (#3) is deferred |
 | Persistence | Everything already on disk: one SQLite file `<userData>/openmarket.sqlite` (`node:sqlite`), images in folders beside it. Nothing is kept only in memory (Redux holds screen state only) | No PRAGMAs (no WAL, no `foreign_keys`, no `busy_timeout`). Ad-hoc `migrate*` functions in `SqliteConnection.js`. **No backups, no restore** |
-| Old MySQL data | Not in the repo. MySQL repositories existed from 2017 (#23) and were removed in #35 (Sep 2026). Their queries document the probable old schema (M3) | Importer, synthetic fixtures, cutover |
 | Feedback loop | CI: typecheck, unit + architecture + integration tests, Playwright on Electron under xvfb (16 specs), 3-OS packaging + smoke launch, CRAP and duplication reports (report-only), the `Version:` gate, `ci-ok` | Responsive checks on only 2 screens (Cobrar, Informes). No visual regression. No Playwright retries, traces or failure artifacts. No real-data guard. `publish` re-uploads (`--clobber`) to the current release on every master push |
 | Domain-event tech debt | Works | #58–#62 (not blocking go-live) |
 
@@ -42,7 +42,7 @@ Agent-sized means one PR that can be verified on its own. ✅ = `agent-ready` is
 5. ✅ #191 Publish a release only when the version changes
 
 ### M2: Persistence and backups (openMarket)
-Approach: keep embedded SQLite (one file, no server for the shop to look after) and make it durable. WAL with `synchronous=FULL` and an integrity check on start. One ordered migration runner. Online `backup()` copies plus images, verified with `integrity_check`, with retention. Backups on startup, daily and before migrations, imports and restores. Restore swaps files on the next start, after a safety copy. Optional copy to a USB folder.
+Approach: keep embedded SQLite (one file, no server for the shop to look after) and make it durable. WAL with `synchronous=FULL` and an integrity check on start. One ordered migration runner. Online `backup()` copies plus images, verified with `integrity_check`, with retention. Backups on startup, daily and before migrations, before external data loads and before restores. Restore swaps files on the next start, after a safety copy. Optional copy to a USB folder.
 6. ✅ #192 SQLite durability settings and startup integrity check
 7. ✅ #193 Ordered migration runner
 8. ✅ #194 Backup capability (use case, store, retention, `npm run backup`)
@@ -50,32 +50,10 @@ Approach: keep embedded SQLite (one file, no server for the shop to look after) 
 10. ✅ #196 Restore (use case + CLI, safety copy first)
 11. ✅ #197 Ajustes → Copias de seguridad
 
-### M3: Import from the old system (go-live import)
-**Real data rule.** The shop's real data (names, NIFs, prices, products, sales) never goes into git, issues, PRs, CI or cloud agents. The importer is built and tested only against a **synthetic** MySQL fixture: schema-only DDL plus generated fake rows, with the first line `-- SYNTHETIC FIXTURE: generated, contains no real shop data`. On go-live day, Victor runs the real import on the shop machine against the live old MySQL. #189 enforces this in CI.
+### M3: Go-live import (private companion repository)
+The go-live import is handled in a private companion repository in the UnexpectedSoftware org, outside this plan's scope. This public repository is greenfield-only.
 
-Probable old schema (from the 2017 `Mysql*Repository` queries, to be confirmed):
-`category(id, name)` · `product(barcode, name, description, price, base_price, stock, stock_min, status, weighted, category_id)` · `order(id, created_at, total)` · `line(id→order.id, barcode, name, price, quantity)`. Money is probably decimal euros, there's **no VAT**, and there's no ticket series.
-
-1. ☐ Confirm the schema (`needs-victor`). Victor runs `mysqldump --no-data` on the live DB and confirms or corrects the DDL above. Only DDL is shared, never data.
-2. ☐ Synthetic fixture generator plus a MySQL 8 service container in CI, seeded from the DDL and fake rows (edge cases: weighted products, zero stock, disabled products, duplicate names, orders with deleted products).
-3. ☐ `LegacyShopSource` port plus a read-only `MysqlLegacyShopSource` adapter (`mysql2`, host/port/user/password/database settings, password never stored in plain text).
-4. ☐ `PlanLegacyImport` use case, a dry run that writes nothing: counts per entity, rejected rows with reasons (invalid barcode, negative price or stock, unknown category, missing VAT mapping), and old vs new totals per day and month.
-5. ☐ `RunLegacyImport` use case:
-   - takes a `BEFORE_IMPORT` backup first;
-   - imports categories, products, stock and history **through the existing use cases and aggregates**;
-   - records an id map (`legacy_import_map`), so re-running only adds or updates what changed (idempotent);
-   - rolls back with restore (#196).
-6. ☐ Historical sales design (`needs-victor`, architecture). Old orders become read-only history for reports. They must not issue invoices or emit `InvoiceIssued`, so VeriFactu doesn't chain old sales.
-7. ☐ In-app flow "Importar desde el sistema anterior" (Ajustes): connection form → dry-run report → confirm → progress → result. Mockup first (`needs-victor`). The packaged app can't run `npm` scripts, so the flow lives in the app; a hidden `--import-legacy` flag is an acceptable first step.
-8. ☐ Cutover checklist (`docs/cutover.md`) and a rehearsal on Victor's machine with his old dump (run locally; nothing leaves the machine):
-   1. Back up the old MySQL (`mysqldump` to the shop's USB, kept off-repo).
-   2. Install the release, then configure the shop profile, issuer and printer.
-   3. Dry run, read the report, fix the VAT mapping.
-   4. Import (automatic `BEFORE_IMPORT` backup).
-   5. Verify product count, stock value and sales totals per month against the old system.
-   6. Make a first real sale, print the ticket, check the invoice number.
-   7. Check that the VeriFactu chain starts: first registration with no previous hash, stored locally.
-   8. Take a manual backup, copy it to USB, and keep the old system read-only for 30 days.
+Public requirement that still applies here: OpenMarket's public write path (application use cases and aggregates) is the only way any external tool may write data, and backup/restore (M2) is used around any external data load.
 
 ### M4: VeriFactu local-only, end to end (plugin + core)
 1. ☐ plugin #10 Producer `NombreRazon` and NIF as required settings, the rest of `SistemaInformatico` hardcoded
@@ -91,29 +69,32 @@ Probable old schema (from the 2017 `Mysql*Repository` queries, to be confirmed):
 
 ### M6: Release and go-live
 1. ☐ Release PR (`Version: minor`, the only one), with notes and installers for the shop's OS
-2. ☐ Rehearse the cutover on a clean machine or VM with the synthetic fixture, then Victor runs the real cutover (M3 step 8)
+2. ☐ Rehearse go-live on a clean machine or VM: install the release, configure the shop profile, issuer and printer, make a first sale, print the ticket, check the invoice number, check that the VeriFactu chain starts (first registration with no previous hash, stored locally), and take a manual backup copied to USB. Then the maintainer runs go-live at the production shop
 
 ## 4. Rules for agents
 
-- **Architecture:** DDD + hexagonal + CQRS as in `AGENTS.md` and the `openmarket-architecture` skill. Every write goes through aggregates and use cases (tests, fixtures, seeds and importers too). No raw SQL inserts, no nulls to make data fit, time from the injected `Clock`. Never add to `KNOWN_VIOLATIONS`.
+- **Architecture:** DDD + hexagonal + CQRS as in `AGENTS.md` and the `openmarket-architecture` skill. Every write goes through aggregates and use cases (tests, fixtures, seeds and external tools too). No raw SQL inserts, no nulls to make data fit, time from the injected `Clock`. Never add to `KNOWN_VIOLATIONS`.
 - **Design:** `openmarket-design` and `pos-layout`, plus `ui-review` before UI PRs. Spanish copy.
-- **Ask before deviating:** a change that breaks the architecture or design rules, adds a new UI pattern without a mockup, or adds a runtime dependency gets a question on its issue and the `needs-victor` label, and no PR. Agents skip `needs-victor` issues.
-- **Debatable but within the rules:** merge when green, label the PR `arch-review` and add an `## Architecture notes` section (decision, alternatives, why). Victor reviews these in pairing sessions.
+- **Ask before deviating:** a change that breaks the architecture or design rules, adds a new UI pattern without a mockup, or adds a runtime dependency gets a question on its issue and the `needs-human-review` label, and no PR. Agents skip `needs-human-review` issues.
+- **Debatable but within the rules:** merge when green, label the PR `arch-review` and add an `## Architecture notes` section (decision, alternatives, why). The maintainer reviews these in pairing sessions.
 - **Feedback loop:** every PR is verified automatically. Unit and architecture tests, integration tests for persistence, Playwright for behaviour, `expectSaneLayout` at 1024×700, 1366×768 and 1920×1080 for any screen it touches, and visual baselines updated on purpose and listed in the PR. Never weaken, skip or delete a test.
 - **PR shape:** one issue is one PR, with `Closes #N` and the `om-finish` checklist. The body has **exactly one** `Version:` line: `Version: none` for everything except the final release PR (`Version: minor`). This overrides the "Version: minor" notes in older plans.
-- **Real data:** see M3. Never commit, paste or ask for it.
-- **Merging:** auto-merge when `ci-ok` is green. Docs-only PRs that change this plan wait for Victor.
+- **Real data:** no real shop data in the repo, its issues, PRs, CI or cloud agents. Never commit, paste or ask for it. #189 enforces this in CI.
+- **Merging:** auto-merge when `ci-ok` is green. Docs-only PRs that change this plan wait for the maintainer.
 
-## 5. Open questions for Victor (recommended default in bold)
+## 5. Open questions for the maintainer (recommended default in bold)
 
-1. **Old system.** Is the live system at the shop the 2017 OpenMarket MySQL build (tables `category`, `product`, `order`, `line`)? **Assume yes. Run `mysqldump --no-data` and confirm or correct the DDL; committing a schema-only DDL is fine.**
-2. **MySQL access on the shop machine.** Host, port, MySQL version, and a user? **Default: `localhost:3306` and a read-only user created on cutover day.**
-3. **Historical sales.** Import all old orders as read-only history (reports only, no invoices, no VeriFactu), or only products and stock? **History plus catalogue plus stock.**
-4. **VAT.** The old data has no VAT. **Assign VAT per category in the dry-run report; products in unmapped categories are rejected, never defaulted.**
-5. **Is the shop a company (S.L.) paying Impuesto sobre Sociedades, or an autónoma?** This sets the VeriFactu deadline: **1 Jan 2027** for companies, which is in about 3 weeks, or 1 Jul 2027. **Assume autónoma (1 Jul 2027), but please confirm now.**
-6. **Local-only legality.** Storing registrations without sending is fine for development. In production, the law's "NO VERI*FACTU" mode also needs an electronic signature on each record and an event log. **Default: build local-only now, and switch on AEAT sending (VERI*FACTU mode, which has lighter obligations) before go-live. Decide at the end of M4.**
-7. **Shop machine OS.** **Assume Windows x64 (NSIS installer).**
-8. **Off-machine backups.** **A local copy plus an optional USB folder; no cloud for now.**
-9. **Branch protection.** Make `ci-ok` required and enable auto-merge on `master`? **Yes.**
-10. **Plugins screen scope.** **Only P2, P5 and P6 before go-live.**
-11. **Go-live target.** **Rehearsal after M4, go-live before 1 Jul 2027** (earlier if question 5 says S.L.).
+1. **Local-only legality.** Storing registrations without sending is fine for development. In production, the law's "NO VERI*FACTU" mode also needs an electronic signature on each record and an event log. **Default: build local-only now, and switch on AEAT sending (VERI*FACTU mode, which has lighter obligations) before go-live. Decide at the end of M4.**
+2. **Shop machine OS.** **Assume Windows x64 (NSIS installer).**
+3. **Off-machine backups.** **A local copy plus an optional USB folder; no cloud for now.**
+4. **Plugins screen scope.** **Only P2, P5 and P6 before go-live.**
+5. **Go-live target.** **Rehearsal after M4, then go-live whenever the maintainer is ready, well before 6 Oct 2028.**
+
+### Resolved
+
+- **VeriFactu deadline (company or autónoma).** Resolved: the deadline no longer depends on the shop's legal form. It is a single date, before 6 Oct 2028, under Real Decreto-ley 43/2026 (BOE 25 Nov 2026).
+- **Branch protection.** Done: `ci-ok` is required in the `protected` ruleset and auto-merge is enabled.
+
+### Moved
+
+The import-specific questions (old system, database access, historical sales, VAT mapping) moved to the private companion repository.
