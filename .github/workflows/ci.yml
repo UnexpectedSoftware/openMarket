@@ -215,10 +215,33 @@ jobs:
             release/*.dmg
             release/*.zip
 
+  # Always runs, including docs-only pushes and pull requests.
+  real-data-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject real shop data
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            BASE="$PR_BASE"
+          elif git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            BASE="$PUSH_BEFORE"
+          else
+            BASE="origin/master"
+          fi
+          node .github/scripts/real-data-guard.js --base "$BASE"
+
   # Single stable check for rulesets: passes when every job succeeded or was skipped.
   ci-ok:
     if: always()
-    needs: [changes, test-and-build, quality, version-decision, package]
+    needs: [changes, test-and-build, quality, version-decision, package, real-data-guard]
     runs-on: ubuntu-latest
     steps:
       - env:

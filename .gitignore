@@ -53,3 +53,15 @@ scratch
 coverage/
 target/
 tools/quality/*/.venv/
+
+# Shop data stays out of git. The only SQL exception is future synthetic fixtures.
+*.sql
+*.sql.gz
+*.dump
+*.sqlite
+*.sqlite-*
+*.db
+dumps/
+backups/
+*.csv
+!src/itest/legacy/fixtures/*.sql

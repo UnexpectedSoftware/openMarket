@@ -23,6 +23,7 @@ Dependencies point inwards; `src/test/openMarket/architecture/architecture.spec.
 6. Shop failures are typed `AppError` subclasses with an `ErrorCode`, never `new Error('…')`.
 7. New class → `_camelName()` factory in `dic/Container.js`; UI-facing use case → `'<ctx>_<action>_use_case'` key in `application/index.js`.
 8. UI screens are unidirectional Redux (template `user_interface/order/new_order`); no `setState` for domain or screen data.
+9. Never commit, paste or request real shop data; the legacy import is tested only with synthetic fixtures.
 
 ## Skills (load on demand)
 
