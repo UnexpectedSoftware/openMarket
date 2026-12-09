@@ -33,3 +33,5 @@ Dependencies point inwards; `src/test/openMarket/architecture/architecture.spec.
 ## Commands
 
 `npm ci` (Node 24+). `npm test -- --reporter dot` (unit + architecture), `npm run test:integration`, `npm run typecheck`, `npm run fixtures` (demo shop, CLI only). Never weaken, skip or delete a test to pass a gate.
+
+Never weaken or delete a property to make a change pass. Changing a property's assertion requires a "Property change" section in the PR body and the `arch-review` label. The design is `docs/design/property-testing.md`.
