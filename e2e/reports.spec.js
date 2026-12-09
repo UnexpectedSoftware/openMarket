@@ -1,20 +1,19 @@
 const {test, expect} = require('@playwright/test');
 const {assertDist, launchApp, closeApp} = require('./launch');
+const {shopDay} = require('./seed');
 
-const DAY = 24 * 60 * 60;
+// 18 Nov 2026 23:04 Europe/Madrid. The 30-day chart lost its first column here.
+const AUTUMN_CLOCK_CHANGE = '2026-11-18T22:04:00.000Z';
+// 29 Mar 2027 00:30 Europe/Madrid, in the following spring window.
+const SPRING_CLOCK_CHANGE = '2027-03-28T22:30:00.000Z';
 
-function madridDay(daysAgo) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Madrid',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date(Date.now() - daysAgo * DAY * 1000));
+function madridDay(daysAgo, now) {
+  return shopDay({daysAgo, now}).isoDate;
 }
 
 function order(daysAgo) {
   return {
-    secondsAgo: daysAgo * DAY,
+    daysAgo,
     lines: [{name: 'Milk', barcode: '8400000000318', price: 1, quantity: 1}]
   };
 }
@@ -38,9 +37,28 @@ test.beforeAll(() => {
 });
 
 test('keeps the sales chart inside the card at every window', async () => {
+  await expectChartAt();
+});
+
+test('keeps the sales chart inside the card after the autumn clock change', async () => {
+  await expectChartAt(AUTUMN_CLOCK_CHANGE);
+});
+
+test('keeps the sales chart inside the card after the spring clock change', async () => {
+  await expectChartAt(SPRING_CLOCK_CHANGE);
+});
+
+/**
+ * @param {string} [now] ISO instant. Omit it to use the real clock.
+ */
+async function expectChartAt(now) {
   test.setTimeout(120000);
-  const {app, window, userData} = await launchApp({shop: SHOP});
+  const shop = now == null ? SHOP : {...SHOP, now};
+  const {app, window, userData} = await launchApp({shop});
   try {
+    if (now != null) {
+      await pinRendererDate(window, now);
+    }
     await window.setViewportSize({width: 1366, height: 768});
     await window.getByRole('heading', {name: 'Vender'}).waitFor();
     await window.getByRole('link', {name: /^Informes\b/}).click();
@@ -62,20 +80,20 @@ test('keeps the sales chart inside the card at every window', async () => {
     await expectFits(window);
 
     await window.setViewportSize({width: 1024, height: 700});
-    await pickCustom(window, madridDay(44), madridDay(0));
+    await pickCustom(window, madridDay(44, now), madridDay(0, now));
     await expect(window.locator('.report-chart-card .om-card-title')).toHaveText('Ventas por día');
     await expect(window.locator('.report-column')).toHaveCount(45);
     await expectFits(window);
 
-    await pickCustom(window, madridDay(60), madridDay(0));
+    await pickCustom(window, madridDay(60, now), madridDay(0, now));
     await expect(window.locator('.report-chart-card .om-card-title')).toHaveText('Ventas por semana');
     await expectFits(window);
 
-    await pickCustom(window, madridDay(90), madridDay(0));
+    await pickCustom(window, madridDay(90, now), madridDay(0, now));
     await expect(window.locator('.report-chart-note')).toContainText('Sin ventas antes del');
     await expectFits(window);
 
-    await pickCustom(window, madridDay(200), madridDay(0));
+    await pickCustom(window, madridDay(200, now), madridDay(0, now));
     await expect(window.locator('.report-chart-card .om-card-title')).toHaveText('Ventas por mes');
     await expectFits(window);
 
@@ -92,7 +110,29 @@ test('keeps the sales chart inside the card at every window', async () => {
   } finally {
     await closeApp(app, userData);
   }
-});
+}
+
+/**
+ * The seed already wrote orders against `instant`. Playwright's clock moves the
+ * Electron renderer onto that same shop day before the report window is built.
+ * The clock can sit a few milliseconds off the requested instant.
+ * @param {import('@playwright/test').Page} window
+ * @param {string} instant
+ */
+async function pinRendererDate(window, instant) {
+  await window.clock.install({time: new Date(instant)});
+  await window.reload();
+  const expected = shopDay({daysAgo: 0, now: instant}).isoDate;
+  const seen = await window.evaluate(() => new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Madrid',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date()));
+  if (seen !== expected) {
+    throw new Error('The renderer shop day is ' + seen + ' instead of ' + expected);
+  }
+}
 
 /**
  * @param {import('@playwright/test').Page} window
