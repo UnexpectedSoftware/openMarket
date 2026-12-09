@@ -33,7 +33,7 @@ function themeIfSet(repos, theme) {
 }
 
 async function insertShop(opened, userData, shop) {
-  const repos = repositories(opened.classes, opened.connection, userData);
+  const repos = repositories(opened.classes, opened.connection, userData, shop.now);
   const categories = await seedCategories(repos, userData, listed(shop.categories));
   await seedProducts(repos, categories, listed(shop.products));
   await seedOrders(repos, listed(shop.orders));
@@ -55,7 +55,8 @@ async function writeShop(opened, userData, shop) {
 /**
  * Writes categories, products, orders, and the theme into the test
  * user-data database before Electron starts. The rows go through the
- * same use cases and repositories the till uses.
+ * same use cases and repositories the till uses. `daysAgo` is a shop
+ * calendar day, counted by the injected clock. `now` pins that clock.
  * @param {string} userData
  * @param {{
  *   categories?: Array<string | {name: string, image?: boolean, imagePath?: string | null}>,
@@ -75,8 +76,10 @@ async function writeShop(opened, userData, shop) {
  *   orders?: Array<{
  *     lines: Array<{barcode: string, name: string, price: number | string, quantity?: number | string, vat?: string | null}>,
  *     payment?: {method: string, tendered: *} | null,
- *     secondsAgo?: number
+ *     secondsAgo?: number,
+ *     daysAgo?: number
  *   }>,
+ *   now?: string | Date,
  *   theme?: string
  * }} shop
  * @returns {Promise<void>}
@@ -121,6 +124,7 @@ function appClasses() {
     SqliteProductRepository: load('../src/openMarket/infrastructure/product/SqliteProductRepository'),
     CreateOrUpdateProduct: load('../src/openMarket/application/service/product/CreateOrUpdateProduct'),
     SystemClock: load('../src/openMarket/infrastructure/service/SystemClock'),
+    SettableClock: load('../src/openMarket/infrastructure/dev/SettableClock'),
     OrderFactoryImpl: load('../src/openMarket/infrastructure/order/OrderFactoryImpl'),
     SqlOrderMapper: load('../src/openMarket/infrastructure/order/SqlOrderMapper'),
     SqliteOrderQueryService: load('../src/openMarket/infrastructure/order/SqliteOrderQueryService'),
@@ -138,8 +142,9 @@ function load(modulePath) {
   return imported;
 }
 
-function repositories(classes, connection, userData) {
+function repositories(classes, connection, userData, now) {
   const identity = new classes.RandomUUIDIdentity();
+  const clock = seedClock(classes, now);
   const categoryFactory = new classes.CategoryFactoryImpl({identity});
   const categoryRepository = new classes.SqliteCategoryRepository({
     connection,
@@ -157,6 +162,7 @@ function repositories(classes, connection, userData) {
   const transaction = {run(work) { return work(); }};
   const domainEventBus = {save() {}, record() {}, raise() {}, discard() {}};
   return {
+    clock,
     categoryRepository,
     createCategory: new classes.CreateCategory({
       repository: categoryRepository,
@@ -173,7 +179,7 @@ function repositories(classes, connection, userData) {
     }),
     orderFactory: new classes.OrderFactoryImpl({
       identity,
-      clock: new classes.SystemClock()
+      clock
     }),
     orderRepository: new classes.SqliteOrderRepository({
       connection,
@@ -256,22 +262,54 @@ function paymentOrExact(spec, order) {
   return spec.payment;
 }
 
-function shopStamp(secondsAgo) {
-  const instant = new Date(Date.now() - secondsAgo * 1000).toISOString();
-  const local = new (appClasses().SystemClock)().zoned({instant}).local;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(local);
-  return match[3] + '/' + match[2] + '/' + match[1] + ' ' + match[4] + ':' + match[5] + ':' + match[6];
+/**
+ * Relative days are shop calendar days. `now` pins that clock; omit it for the real time.
+ * @param {{SettableClock: Function, SystemClock: Function}} classes
+ * @param {string | Date | undefined} now
+ * @returns {{now: () => string, moveTo: (instant: string | Date) => object, zoned: (query: {instant: string}) => {date: string, local: string}, zonedNow: () => {local: string}}}
+ */
+function seedClock(classes, now) {
+  const clock = new classes.SettableClock({clock: new classes.SystemClock()});
+  if (now != null) {
+    clock.moveTo(now);
+  }
+  return clock;
 }
 
-function orderDate(spec) {
+/**
+ * Shop calendar date `daysAgo` before `now`, or before the real clock.
+ * @param {{daysAgo: number, now?: string | Date}} query
+ * @returns {{isoDate: string, stamp: string}}
+ */
+function shopDay({daysAgo, now} = {}) {
+  const classes = appClasses();
+  return shopCalendar().shopCalendarDaysAgo({
+    days: daysAgo,
+    clock: seedClock(classes, now)
+  });
+}
+
+function shopCalendar() {
+  return load('./shopCalendar');
+}
+
+function shopStamp(secondsAgo, clock) {
+  const instant = new Date(Date.parse(clock.now()) - secondsAgo * 1000).toISOString();
+  return shopCalendar().displayStamp(clock.zoned({instant}));
+}
+
+function orderDate(spec, clock) {
+  if (spec.daysAgo != null) {
+    return shopCalendar().shopCalendarDaysAgo({days: spec.daysAgo, clock}).stamp;
+  }
   if (spec.secondsAgo == null) {
     return undefined;
   }
-  return shopStamp(spec.secondsAgo);
+  return shopStamp(spec.secondsAgo, clock);
 }
 
 async function saveSeededOrder(repos, spec) {
-  const order = repos.orderFactory.createWith({date: orderDate(spec)});
+  const order = repos.orderFactory.createWith({date: orderDate(spec, repos.clock)});
   (spec.lines || []).forEach(line => order.addLine(orderLine(line)));
   order.place();
   const payment = paymentOrExact(spec, order);
@@ -318,5 +356,6 @@ function done(observable) {
 
 module.exports = {
   seedShop,
-  seedTheme
+  seedTheme,
+  shopDay
 };
