@@ -93,11 +93,11 @@ Playwright keeps the 16 scripted end-to-end specs. Properties cover the space be
 | Report windows, bucketing, comparison ranges, any clock-dependent code | Application and UI helpers | fast-check, with generated instants and a fake `Clock` | `src/test/openMarket/application/service/report/` |
 | Stock, orders, sale statistics, invoice sequence across many calls | Use cases and persistence | fast-check commands against the real container and a temporary SQLite database | `src/itest/*PropertySpec.js` |
 | VeriFactu record hash and chain (canonical string, 64 uppercase hex, chain links) | Plugin repository | fast-check under `node:test` | `openmarket-plugin-verifactu/test/*.property.test.js` |
-| No crashes, the total shown equals the lines, no `NaN` or `undefined` text, dialogs close | Rendered UI | Bombadil spec | `e2e/bombadil/spec.js`, from a nightly workflow |
+| No crashes, no blank screen, till totals never negative or non-finite | Rendered UI | Bombadil spec | `e2e/bombadil/spec.js`, from `.github/workflows/bombadil-nightly.yml` |
 
 Report windows are split across two modules today: `user_interface/report/ranges.js` (`rangeFor`) and `application/service/report/reportPeriod.js` (`previousRange`, `eachDay`, `bucketSales`). The properties that cover both live under `src/test/openMarket/application/service/report/`.
 
-Arbitraries live in `src/test/openMarket/support/arbitraries` and feed the domain properties and the use-case command sequences. Both of those run in CI: 100 runs per property on a pull request, 10,000 on the nightly job. The Bombadil spec runs only in that nightly job, against the built Electron app, and does not gate.
+Arbitraries live in `src/test/openMarket/support/arbitraries` and feed the domain properties and the use-case command sequences. Both of those run in CI: 100 runs per property on a pull request, 10,000 on the nightly job. The Bombadil spec runs only in `.github/workflows/bombadil-nightly.yml`, against the built Electron app, and does not gate.
 
 fast-check is a devDependency used only under `src/test`, `src/itest`, and `e2e`. An architecture test, next to the existing check that keeps the domain free of I/O and framework packages, fails if any file under `src/openMarket` imports it.
 
@@ -207,24 +207,87 @@ Confirm the cancellation rule against `Invoice.js` before writing the oracle.
 
 The hash is 64 uppercase hex characters, deterministic, and changes when any field changes. A record embeds the previous `huella` verbatim. The AEAT vectors in `test/vectors` stay as examples. The properties sit beside them. When the chain check planned in M4 exists, add: tampering with record k changes k and breaks every later link.
 
-### 10. Bombadil spec for the renderer (sketch, not run)
+### 10. Bombadil spec for the renderer
 
-Re-export the Bombadil browser defaults (no uncaught exceptions, no 5xx, no error logs). Two properties of our own: the body text never contains `NaN`, `undefined`, `Infinity`, or `[object`, and when an order total is on screen it equals the sum of the line amounts.
+`e2e/bombadil/spec.js` re-exports the Bombadil browser defaults: no uncaught exceptions, no unhandled rejections, no `console.error`, and no document navigation status of 400 or higher. Three shop properties sit beside them. They are checked on a settled page, so a reload in progress is not a blank screen.
 
-The run uses a temporary user-data directory, never a real one:
+| Property | Rule |
+| --- | --- |
+| `shellStaysUsable` | After every action, including rail navigation, back, and reload, a settled page still shows the nav rail, `#main`, a heading, and some text. |
+| `renderedMoneyIsFinite` | A visible line that contains `€` or `EUR` never contains `NaN`, `Infinity`, `undefined`, or `[object`. |
+| `tillTotalsStayNonNegative` | Every `.sell-total` is finite and has no minus sign. Zero holds. Other screens are not checked for a minus. |
+
+The body-wide text check from the original sketch is not used. A random string typed into a field would fail it. Money lines and the till total are the checks that stay quiet unless the screen draws a bad amount.
+
+The run uses a temporary user-data directory, never a real one.
+
+## Running the Bombadil spike
+
+The spike is report-only. PR 10 decides whether to keep it, expand it, or drop it, after about two weeks of nightly runs. Until that decision it stays outside `ci-ok`.
+
+The workflow launches the production bundle (`dist/main.js`) with the Electron binary the end-to-end tests use. It does not install a packaged build. The process gets a new temporary directory, `--user-data-dir`, `--remote-debugging-port`, and `OPENMARKET_USER_DATA` pointed at that same directory. Those are existing Electron and application switches. The directory is deleted when the run ends. The database starts empty; the app creates it. Exploration may write through the screens. The launcher refuses to start if that directory is the production shop profile, and it checks afterwards that `~/.config/OpenMarket` was not modified. `OPENMARKET_FAKE_PRINTER=1` keeps a print action off a real device.
+
+Bombadil stays pinned at 0.8.1. `e2e/bombadil/install.sh` downloads the release binary for this machine and checks its SHA-256 before installing it under `e2e/bombadil/bin/` (gitignored). The specification imports resolve inside that binary, so the npm package is not a dependency. The pinned Linux x86_64 checksum is `5a776ff47bf7408dda3878abd13b8e7757bdf05ec3a7249fcb95b9764181023f`.
+
+### Local run
+
+From a checkout, on Linux. Use xvfb when there is no display. macOS arm64 uses the same installer script and a different pinned binary.
 
 ```text
-electron dist/main.js --no-sandbox --remote-debugging-port=9222 --user-data-dir=$TMP
-bombadil browser test-external --remote-debugger http://localhost:9222 \
-  --time-limit 3m --exit-on-violation --output-path out/trace.bin \
-  <app.html URL> e2e/bombadil/spec.js
+./e2e/bombadil/install.sh
+npm ci
+npm run build
+xvfb-run -a npm run test:bombadil
 ```
+
+`BOMBADIL_TIME_LIMIT` defaults to `3m`, the same limit as the nightly job. A shorter run is `BOMBADIL_TIME_LIMIT=45s xvfb-run -a npm run test:bombadil`. The command exits non-zero when a property fails or the debugger does not attach. That exit is for the person at the terminal. The nightly job records it and continues.
+
+Bombadil attaches with `browser test-external --remote-debugger` and does not open a second window (`--create-target` stays off). The origin is the `file://` URL of `dist/app.html`, without the hash, so hash routes stay inside the same file. The time box is `--time-limit`. `--exit-on-violation` stops at the first failed property so the trace is the path that reached it. If exploration stalls, for example on a native file dialog, the launcher stops the processes 90 seconds after the time limit.
+
+The spec imports `always` and `extract` from `@antithesishq/bombadil`. Importing them from `@antithesishq/bombadil/browser` makes 0.8.1 throw `TypeError: not a callable function` while loading the spec. The defaults still come from `@antithesishq/bombadil/browser/defaults`.
+
+A local Linux run under xvfb attached to the open window, walked the rail (including reload and back), and finished 30 seconds with `violations: 0`. That is one short sample. The nightly 3-minute runs are what PR 10 reads. JavaScript instrumentation did not stop the app. The trace's `branches` list was empty, so coverage of the `file://` bundle is not something to rely on. Chromium may log a failure to reach D-Bus in `electron.log`. That is the main process, not a renderer `console.error`, and `noConsoleErrors` does not treat it as a violation.
+
+Outputs, all under `test-results/bombadil/`:
+
+| File | What it is |
+| --- | --- |
+| `trace.bin` | The trace, including screenshots. The format changed in 0.8.0. Do not parse the binary from another tool. |
+| `trace.jsonl` | `bombadil trace --json` for this trace. One JSON object per state. |
+| `report.txt` | Version, exit code, state count, page URL, origin, and one line per violation. |
+| `electron.log` | The Electron process log for this run. |
+
+### Reading a report
+
+`report.txt` is the short version. A clean run says `violations: 0`, `exit: 0`, and a `states` count. A finding names the property, the state index, and the page URL.
+
+`trace.jsonl` is one JSON object per state. The fields that matter are `index`, `metadata.state.url`, `metadata.action`, `metadata.violations`, and `metadata.snapshots`. A holding state has `"violations": []`. A violation object has a `name`, which is the exported property (`shellStaysUsable`, `renderedMoneyIsFinite`, `tillTotalsStayNonNegative`, `noUncaughtExceptions`, `noUnhandledPromiseRejections`, `noConsoleErrors`, `noHttpErrorCodes`). The shop snapshot is named `screen` and holds `settled`, `usable`, `moneyProblem`, and `tillProblem`. Do not depend on the other fields. The trace format changed in 0.8.0.
+
+```text
+./e2e/bombadil/bin/bombadil trace test-results/bombadil/trace.bin
+./e2e/bombadil/bin/bombadil trace --json test-results/bombadil/trace.bin
+./e2e/bombadil/bin/bombadil trace test-results/bombadil/trace.bin --screenshots test-results/bombadil/screenshots
+```
+
+`bombadil browser inspect test-results/bombadil/trace.bin` opens the timeline. It needs a display.
+
+Replay is best-effort and needs the same options. A fresh empty database will not match a trace that created rows, so a replay can diverge:
+
+```text
+bombadil browser test-external --remote-debugger http://127.0.0.1:PORT \
+  --reproduce test-results/bombadil/trace.bin \
+  FILE_URL e2e/bombadil/spec.js
+```
+
+`FILE_URL` is the origin line in `report.txt`. Shrinking (`bombadil browser shrink`) is experimental and is not part of the nightly job.
+
+The nightly artifact `bombadil-trace` holds the same files for 30 days. Download it from the workflow run. The job summary prints `report.txt`. A violation is a finding to triage. It does not fail the job and it does not fail `ci-ok`.
 
 ## CI policy
 
 Pull requests gate through the normal test run (`npm test` / `test-all`, and therefore `ci-ok`) at **100 runs per property**, with the seed printed. The nightly deep run is `.github/workflows/property-nightly.yml` (also `workflow_dispatch`). It runs `npm run test:property` with **10,000 runs** (`FC_NUM_RUNS=10000`), prints the seed, and on failure uploads that log and fails the job. It does not gate and is not part of `ci-ok`. Property specs run at **`retries: 0`**. Other specs keep `retries: 2`.
 
-Bombadil is report-only. It is not part of `ci-ok` until an explicit decision promotes it.
+Bombadil is report-only. `.github/workflows/bombadil-nightly.yml` runs on the nightly schedule and on `workflow_dispatch`. It does not run on `pull_request`. The explore step is `continue-on-error`, and the trace is uploaded as an artifact. The workflow is not part of `ci-ok` until an explicit decision promotes it. That decision is rollout PR 10, after about two weeks of nightly runs.
 
 | | fast-check | Bombadil |
 | --- | --- | --- |
@@ -233,7 +296,7 @@ Bombadil is report-only. It is not part of `ci-ok` until an explicit decision pr
 | Seeds and reproducibility | The seed and the shrink path are printed on failure. Pin the seed per run and log it. Rerun with the seed and the path, then add the shrunk counterexample as a permanent example. | One trace file per run. `--reproduce` is best-effort and fails on divergence. No seed flag was found. Upload the trace as an artifact. |
 | Shrinking | Built in and reliable. It produces a minimal input. | Experimental. Expect long traces in bug reports. |
 | Flakiness | A property that fails is a real counterexample unless the oracle is wrong. The danger is `retries: 2` re-running with a new seed. Property specs use `retries: 0`, and the seed is logged on each attempt. | Real timers and an async renderer make runs non-deterministic. Treat each violation as a finding to triage, not a gate. |
-| Data | Synthetic generators only. | Always a temporary user-data directory with generated data, never a real shop database, in line with the real-data guard (#189). |
+| Data | Synthetic generators only. | Always a temporary user-data directory. The spike starts from the empty database the app creates. Never a real shop database, in line with the real-data guard (#189). |
 
 ### How agents use it
 
@@ -252,8 +315,8 @@ Bombadil is report-only. It is not part of `ci-ok` until an explicit decision pr
 | A random failure blocks unrelated pull requests through the required check | Low to medium | Small pull-request runs, seed printed, then fix or add the counterexample. Deep runs are not required. |
 | Retries hide counterexamples | High if unaddressed | Zero retries for property specs, and the seed logged on each attempt. |
 | Bombadil is young: 0.x, a trace-format break in 0.8.0, experimental shrink and fuzz | High | Spike only, report-only, version pinned, no hard dependency on its output format. |
-| Electron specifics: `file://` origin, `nodeIntegration` in the renderer, native print or file dialogs, instrumentation | Unknown | The spike's first goal is to answer this. Stop and report if it does not attach. |
-| UI exploration performs destructive actions | Certain, by design | A temporary user-data directory seeded with synthetic data. Never a real database. |
+| Electron specifics: `file://` origin, `nodeIntegration` in the renderer, native print or file dialogs, instrumentation | Observed on the first local run | `test-external` attaches. Hash routes stay on `dist/app.html`. Reload and the rail ran, and the properties held for that 30-second sample. Instrumentation did not stop the app. A native file dialog can still stall a run; the launcher's watchdog stops it. `OPENMARKET_FAKE_PRINTER=1` keeps printing off a real device. |
+| UI exploration performs destructive actions | Certain, by design | A temporary user-data directory. The spike starts from the empty database the app creates. Never a real database. |
 | Maintenance cost of generators and oracles | Medium | Few properties, each tied to a rule or a past bug. Reuse the existing catalog helpers. |
 | Supply-chain surface of two more tools | Low | Both MIT. fast-check is a devDependency only, with an architecture test that keeps it out of the app. Bombadil runs only in a separate workflow. |
 
@@ -261,7 +324,7 @@ Bombadil is report-only. It is not part of `ci-ok` until an explicit decision pr
 
 Small pull requests. Rows that are tests, docs, or CI only carry `Version: none` and the `arch-review` label. Where a property exposes a real defect, the fix is a separate pull request with its own version decision.
 
-PR 0 is the reports end-to-end fixture fix and may already be open as pull request #203. It is independent of this document. This document is PR 1. Later rows are not started.
+PR 0 is the reports end-to-end fixture fix. This document is PR 1. PRs 0–4 and 6–8 are merged. PR 5 waits on the negative-VAT decision. PR 9 is the Bombadil spike in this document. PR 10 records whether to keep that spike, expand it, or drop it, after about two weeks of nightly runs.
 
 | PR | Content | Type | Depends on |
 | --- | --- | --- | --- |
@@ -274,7 +337,7 @@ PR 0 is the reports end-to-end fixture fix and may already be open as pull reque
 | 6 | Model-based use-case properties in `src/itest`: stock, orders, statistics rebuild, invoice sequence. | Test | 2, and a way to build a fresh container per run |
 | 7 | Plugin repository: hash and chain properties beside the AEAT vectors. | Test (other repository) | None |
 | 8 | Nightly workflow `.github/workflows/property-nightly.yml`: `npm run test:property` with `FC_NUM_RUNS=10000`. Prints the seed. On failure, uploads the seed and counterexample and fails the job. Not required, and not part of `ci-ok`. | CI | 2 |
-| 9 | Bombadil spike: the spec, Electron launched on a temporary user-data directory with remote debugging, a 3-minute nightly or manual workflow, report-only, trace uploaded. | CI and test | 8 |
+| 9 | Bombadil spike: `e2e/bombadil/spec.js`, Electron on a temporary user-data directory with remote debugging, `.github/workflows/bombadil-nightly.yml` for 3 minutes, report-only, trace uploaded. Not on `pull_request` and not part of `ci-ok`. | CI and test | 8 |
 | 10 | Review after about two weeks of nightly runs. Promote Bombadil, keep it report-only, or drop it. Record the decision in this document. | Docs | 9 |
 
 ## Decisions

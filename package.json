@@ -10,6 +10,7 @@
     "test:integration": "cross-env NODE_ENV=test BABEL_DISABLE_CACHE=1 NODE_OPTIONS=--no-experimental-detect-module mocha \"src/itest/**/*.js\"",
     "test:property": "cross-env NODE_ENV=test BABEL_DISABLE_CACHE=1 NODE_OPTIONS=--no-experimental-detect-module mocha --require ./src/test/domSetup.cjs --retries 0 \"src/test/openMarket/**/*.property.spec.js\" \"src/itest/**/*PropertySpec.js\"",
     "test:ui": "playwright test",
+    "test:bombadil": "node e2e/bombadil/run.js",
     "typecheck": "tsc -p tsconfig.json",
     "coverage": "c8 --reporter=lcov --reporter=text-summary --include \"src/openMarket/**\" npm test",
     "crap": "npm run coverage && tools/quality/crapper/crapper --use-existing-coverage -s src/openMarket",

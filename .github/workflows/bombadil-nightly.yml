@@ -1,0 +1,76 @@
+name: Bombadil nightly
+
+# Report-only UI exploration with Bombadil 0.8.1. This workflow is not part of
+# ci.yml, so it is not a required check and it does not feed the ci-ok job.
+# It never runs on pull_request. A property violation is a finding in the
+# uploaded trace, not a failure of this job.
+
+on:
+  schedule:
+    # Same clock as property-nightly.yml. Actions cron is UTC.
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: bombadil-nightly
+  cancel-in-progress: false
+
+jobs:
+  explore:
+    name: Bombadil UI exploration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - name: Build
+        run: npm run build
+      - name: Install Electron libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libasound2t64 libgbm1 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libxfixes3 libcups2
+      - name: Install Bombadil 0.8.1
+        run: ./e2e/bombadil/install.sh
+      - name: Explore
+        id: explore
+        continue-on-error: true
+        env:
+          BOMBADIL_TIME_LIMIT: 3m
+          OPENMARKET_FAKE_PRINTER: "1"
+        run: xvfb-run -a npm run test:bombadil
+      - name: Publish the report
+        if: always()
+        run: |
+          set -eu
+          report=test-results/bombadil/report.txt
+          {
+            echo '### Bombadil report'
+            echo
+            if [ -f "$report" ]; then
+              echo '```text'
+              cat "$report"
+              echo '```'
+            else
+              echo 'No Bombadil report was written.'
+            fi
+            echo
+            echo "Explore step: ${{ steps.explore.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$report" ] && grep -q '^violations: [1-9]' "$report"; then
+            echo "::warning title=Bombadil violation::A safety property failed. The trace artifact holds the finding. This job does not gate."
+          fi
+      - name: Upload trace and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bombadil-trace
+          if-no-files-found: warn
+          retention-days: 30
+          path: test-results/bombadil/

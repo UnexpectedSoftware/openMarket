@@ -42,6 +42,7 @@ app/style.css.map
 dist
 test-results
 playwright-report
+e2e/bombadil/bin/
 main.js
 main.js.map
 
