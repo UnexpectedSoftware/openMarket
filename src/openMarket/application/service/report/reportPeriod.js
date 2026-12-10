@@ -3,19 +3,29 @@ import moment from 'moment';
 const STORED = 'YYYY-MM-DD HH:mm:ss';
 
 /**
- * The window of the same length immediately before `from`.
+ * The earlier window with the same number of calendar days.
+ * Each bound moves back by that many dates and keeps its clock time, so a
+ * daylight-saving change inside the current window does not add or drop a day.
  * @param {{from: string, to: string}} range
  * @returns {{from: string, to: string}}
  */
 export function previousRange({from, to}) {
-  const start = moment(from, STORED, true);
-  const end = moment(to, STORED, true);
-  const previousTo = start.clone().subtract(1, 'second');
-  const previousFrom = previousTo.clone().subtract(end.diff(start), 'milliseconds');
+  const days = eachDay({from, to}).length;
   return {
-    from: previousFrom.format(STORED),
-    to: previousTo.format(STORED)
+    from: shiftCalendarDays(from, -days),
+    to: shiftCalendarDays(to, -days)
   };
+}
+
+/**
+ * `stored` is a wall-clock timestamp with no zone. Adding calendar days in
+ * UTC keeps that clock time on every machine.
+ * @param {string} stored
+ * @param {number} days
+ * @returns {string}
+ */
+function shiftCalendarDays(stored, days) {
+  return moment.utc(stored, STORED, true).add(days, 'days').format(STORED);
 }
 
 /**
