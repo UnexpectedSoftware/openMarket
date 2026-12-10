@@ -1,6 +1,8 @@
 import {expect} from 'chai';
+import {spawnSync} from 'node:child_process';
+import path from 'path';
 import moment from 'moment';
-import {bucketSales, eachDay} from '../../../../../openMarket/application/service/report/reportPeriod';
+import {bucketSales, eachDay, previousRange} from '../../../../../openMarket/application/service/report/reportPeriod';
 
 const DAY = 'YYYY-MM-DD';
 
@@ -43,6 +45,92 @@ function paid(soldOn, cashCents, cardCents, bizumCents) {
     cardCents: cardCents || 0,
     bizumCents: bizumCents || 0
   };
+}
+
+/**
+ * Europe/Madrid clock changes inside a report window.
+ * The spring-forward day is 2027-03-28. The fall-back day is 2026-10-25.
+ * Each pair is that day, then the 7-day preset ending on it.
+ */
+const SPRING_FORWARD = [
+  {
+    from: '2027-03-28 00:00:00',
+    to: '2027-03-28 23:59:59',
+    previousFrom: '2027-03-27 00:00:00',
+    previousTo: '2027-03-27 23:59:59'
+  },
+  {
+    from: '2027-03-22 00:00:00',
+    to: '2027-03-28 23:59:59',
+    previousFrom: '2027-03-15 00:00:00',
+    previousTo: '2027-03-21 23:59:59'
+  }
+];
+
+const FALL_BACK = [
+  {
+    from: '2026-10-25 00:00:00',
+    to: '2026-10-25 23:59:59',
+    previousFrom: '2026-10-24 00:00:00',
+    previousTo: '2026-10-24 23:59:59'
+  },
+  {
+    from: '2026-10-19 00:00:00',
+    to: '2026-10-25 23:59:59',
+    previousFrom: '2026-10-12 00:00:00',
+    previousTo: '2026-10-18 23:59:59'
+  }
+];
+
+const CLOCK_CHANGES = SPRING_FORWARD.concat(FALL_BACK);
+
+const MADRID_CHECK = `
+  const {previousRange, eachDay} = require('./src/openMarket/application/service/report/reportPeriod');
+  JSON.parse(process.env.REPORT_RANGE_CASES).forEach(sample => {
+    const current = {from: sample.from, to: sample.to};
+    const previous = previousRange(current);
+    const sameBounds = previous.from === sample.previousFrom && previous.to === sample.previousTo;
+    const sameLength = eachDay(previous).length === eachDay(current).length;
+    if (!sameBounds || !sameLength) {
+      console.error(JSON.stringify({
+        sample,
+        previous,
+        currentDays: eachDay(current).length,
+        previousDays: eachDay(previous).length
+      }));
+      process.exitCode = 1;
+    }
+  });
+`;
+
+describe('previousRange', () => {
+  it('keeps the spring-forward comparison on the same calendar days', () => {
+    SPRING_FORWARD.forEach(assertSameCalendarWindow);
+  });
+
+  it('keeps the fall-back comparison on the same calendar days', () => {
+    FALL_BACK.forEach(assertSameCalendarWindow);
+  });
+
+  it('keeps both windows when the machine zone is Europe/Madrid', () => {
+    const result = spawnSync(process.execPath, ['-r', '@babel/register', '-e', MADRID_CHECK], {
+      cwd: path.resolve(__dirname, '../../../../../../'),
+      env: {...process.env, TZ: 'Europe/Madrid', REPORT_RANGE_CASES: JSON.stringify(CLOCK_CHANGES)},
+      encoding: 'utf8',
+      timeout: 15000
+    });
+    expect(result.status, (result.stdout || '') + (result.stderr || '')).to.equal(0);
+  });
+});
+
+/**
+ * @param {{from: string, to: string, previousFrom: string, previousTo: string}} sample
+ */
+function assertSameCalendarWindow(sample) {
+  const current = {from: sample.from, to: sample.to};
+  const previous = previousRange(current);
+  expect(previous).to.deep.equal({from: sample.previousFrom, to: sample.previousTo});
+  expect(eachDay(previous)).to.have.length(eachDay(current).length);
 }
 
 describe('bucketSales', () => {
