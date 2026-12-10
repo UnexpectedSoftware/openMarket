@@ -53,7 +53,7 @@ Properties run against that same revision:
 
 ### fast-check
 
-Domain properties and model-based use-case properties. Both run in mocha. Pull requests gate through the existing test run, so through `ci-ok`, at 100 runs per property, with the seed printed. The nightly deep run uses 10,000 runs and does not gate. Property specs run at `retries: 0`.
+Domain properties and model-based use-case properties. Both run in mocha. Pull requests gate through the existing test run, so through `ci-ok`, at 100 runs per property, with the seed printed. The nightly deep run (`.github/workflows/property-nightly.yml`) uses 10,000 runs and does not gate. Property specs run at `retries: 0`.
 
 ### Bombadil
 
@@ -222,14 +222,14 @@ bombadil browser test-external --remote-debugger http://localhost:9222 \
 
 ## CI policy
 
-Pull requests gate through the normal test run (`npm test` / `test-all`, and therefore `ci-ok`) at **100 runs per property**, with the seed printed. The nightly deep run uses **10,000 runs** (`FC_NUM_RUNS=10000`) and does not gate. Property specs run at **`retries: 0`**. Other specs keep `retries: 2`.
+Pull requests gate through the normal test run (`npm test` / `test-all`, and therefore `ci-ok`) at **100 runs per property**, with the seed printed. The nightly deep run is `.github/workflows/property-nightly.yml` (also `workflow_dispatch`). It runs `npm run test:property` with **10,000 runs** (`FC_NUM_RUNS=10000`), prints the seed, and on failure uploads that log and fails the job. It does not gate and is not part of `ci-ok`. Property specs run at **`retries: 0`**. Other specs keep `retries: 2`.
 
 Bombadil is report-only. It is not part of `ci-ok` until an explicit decision promotes it.
 
 | | fast-check | Bombadil |
 | --- | --- | --- |
 | Runtime | Pure properties take milliseconds each. Eight properties at 20,000 runs took well under a second in the review. Date properties that use moment take a few seconds per 5,000 runs. The pull-request default is 100 runs per property. Model-based runs are about 50, and take seconds each. | Time-boxed by `--time-limit`, for example 3 minutes in a nightly job after the build. Needs xvfb, which the end-to-end job already has. |
-| Gating | Pull-request runs gate through the existing `test-all`, so through `ci-ok`. Deep runs are scheduled and not required. | Report-only. Not part of `ci-ok` until promoted by an explicit decision. |
+| Gating | Pull-request runs gate through the existing `test-all`, so through `ci-ok`. The deep run is `.github/workflows/property-nightly.yml`: scheduled, and not required. | Report-only. Not part of `ci-ok` until promoted by an explicit decision. |
 | Seeds and reproducibility | The seed and the shrink path are printed on failure. Pin the seed per run and log it. Rerun with the seed and the path, then add the shrunk counterexample as a permanent example. | One trace file per run. `--reproduce` is best-effort and fails on divergence. No seed flag was found. Upload the trace as an artifact. |
 | Shrinking | Built in and reliable. It produces a minimal input. | Experimental. Expect long traces in bug reports. |
 | Flakiness | A property that fails is a real counterexample unless the oracle is wrong. The danger is `retries: 2` re-running with a new seed. Property specs use `retries: 0`, and the seed is logged on each attempt. | Real timers and an async renderer make runs non-deterministic. Treat each violation as a finding to triage, not a gate. |
@@ -273,7 +273,7 @@ PR 0 is the reports end-to-end fixture fix and may already be open as pull reque
 | 5 | Negative-amount VAT rounding: the decision first, then the property and the fix. A domain change, so it carries a version decision and the `needs-human-review` label. | Fix PR | Decision 4 |
 | 6 | Model-based use-case properties in `src/itest`: stock, orders, statistics rebuild, invoice sequence. | Test | 2, and a way to build a fresh container per run |
 | 7 | Plugin repository: hash and chain properties beside the AEAT vectors. | Test (other repository) | None |
-| 8 | Nightly workflow: `npm run test:property` with `FC_NUM_RUNS=10000`. Upload the seed and any counterexample as artifacts. Not required. | CI | 2 |
+| 8 | Nightly workflow `.github/workflows/property-nightly.yml`: `npm run test:property` with `FC_NUM_RUNS=10000`. Prints the seed. On failure, uploads the seed and counterexample and fails the job. Not required, and not part of `ci-ok`. | CI | 2 |
 | 9 | Bombadil spike: the spec, Electron launched on a temporary user-data directory with remote debugging, a 3-minute nightly or manual workflow, report-only, trace uploaded. | CI and test | 8 |
 | 10 | Review after about two weeks of nightly runs. Promote Bombadil, keep it report-only, or drop it. Record the decision in this document. | Docs | 9 |
 

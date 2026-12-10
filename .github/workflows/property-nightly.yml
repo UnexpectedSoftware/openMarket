@@ -1,0 +1,62 @@
+name: Property nightly
+
+# Deep fast-check run. Separate from ci.yml, so it is not a required check and
+# does not feed the ci-ok job.
+
+on:
+  schedule:
+    # About 02:00 Europe/Madrid. Actions cron is UTC and does not follow
+    # daylight saving: 01:00 UTC is 02:00 on CET (UTC+1) and 03:00 on CEST (UTC+2).
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+# One deep run at a time. The next run waits, so a failing run can still upload its log.
+concurrency:
+  group: property-nightly
+  cancel-in-progress: false
+
+jobs:
+  property:
+    name: Deep property run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - name: Deep property run
+        id: property
+        env:
+          FC_NUM_RUNS: "10000"
+        run: |
+          set -o pipefail
+          npm run test:property 2>&1 | tee property-run.log
+      - name: Print the seed
+        if: always()
+        run: |
+          if [ ! -s property-run.log ]; then
+            echo "No property run log."
+            exit 0
+          fi
+          echo "Property seed lines:"
+          grep -E '^fast-check seed=' property-run.log || echo "No fast-check seed line in the log."
+          {
+            echo '### Property seed'
+            echo
+            echo '```text'
+            grep -E '^fast-check seed=' property-run.log || echo "No fast-check seed line in the log."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload seed and counterexample
+        if: failure() && steps.property.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: property-seed-and-counterexample
+          if-no-files-found: error
+          path: property-run.log
