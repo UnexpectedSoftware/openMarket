@@ -19,6 +19,8 @@ import FrozenClock from './FrozenClock';
  * integers, and the euro / unit display of a single amount parses back.
  * Order lines stay non-negative and sellable. Negative VAT bases are not
  * generated: that rounding rule is still open.
+ * A report date is read from {@link shopDay}: a Clock frozen at a generated
+ * instant, then that instant's calendar date. A span steps by calendar days.
  */
 
 /** @type {number} Absolute bound for a cent amount or a milli-unit quantity. */
@@ -138,6 +140,62 @@ export function vatLines({maxLength = 30, maxCents = MINOR_LIMIT} = {}) {
 export function clock() {
   return fc.integer({min: EPOCH_MIN, max: EPOCH_MAX})
     .map(epochMs => new FrozenClock(new Date(epochMs).toISOString()));
+}
+
+/** Longest custom report span a property builds. Month buckets start after 180 days. */
+export const REPORT_SPAN_MAX_DAYS = 400;
+
+/**
+ * Move a `YYYY-MM-DD` shop date by whole calendar days.
+ * The step is a UTC date, so a clock change cannot skip or repeat a day.
+ * @param {string} isoDate
+ * @param {number} days
+ * @returns {string}
+ */
+export function shiftShopDate(isoDate, days) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) {
+    throw new Error('Shop date is not YYYY-MM-DD');
+  }
+  const utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  utc.setUTCDate(utc.getUTCDate() + days);
+  const month = String(utc.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(utc.getUTCDate()).padStart(2, '0');
+  return `${utc.getUTCFullYear()}-${month}-${day}`;
+}
+
+/**
+ * A preset on Informes. `week` is today and the six days before.
+ * `days30` is today and the twenty-nine days before.
+ * @returns {fc.Arbitrary<'today'|'week'|'days30'>}
+ */
+export function reportPeriodKind() {
+  return fc.constantFrom('today', 'week', 'days30');
+}
+
+/**
+ * One shop calendar date from a Clock frozen at a generated instant.
+ * @returns {fc.Arbitrary<{clock: FrozenClock, date: string}>}
+ */
+export function shopDay() {
+  return clock().map(frozen => ({
+    clock: frozen,
+    date: frozen.localDate({instant: frozen.now()})
+  }));
+}
+
+/**
+ * A shop date and the date `offset` calendar days later. `days` counts both ends.
+ * @param {{maxDays?: number}} [bounds]
+ * @returns {fc.Arbitrary<{clock: FrozenClock, from: string, to: string, days: number}>}
+ */
+export function shopDateSpan({maxDays = REPORT_SPAN_MAX_DAYS} = {}) {
+  return fc.tuple(shopDay(), fc.integer({min: 0, max: maxDays})).map(([day, offset]) => ({
+    clock: day.clock,
+    from: day.date,
+    to: shiftShopDate(day.date, offset),
+    days: offset + 1
+  }));
 }
 
 /** Letters and digits. A series may also use a hyphen after the first character. */
