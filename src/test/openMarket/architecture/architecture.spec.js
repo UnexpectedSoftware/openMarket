@@ -61,6 +61,23 @@ function walk(dir) {
   });
 }
 
+function walkAll(dir) {
+  return fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return walkAll(full);
+    }
+    return entry.name.endsWith('.js') ? [full] : [];
+  });
+}
+
+/** A production import of fast-check. Comments that merely name the package do not count. */
+const FAST_CHECK_IMPORT = /(?:import\s*(?:[^'"]*?\bfrom\s*)?|export\s+[^'"]*?\bfrom\s*|require\s*\(\s*|import\s*\(\s*)['"]fast-check(?:\/[^'"]*)?['"]/;
+
+function importsFastCheck(source) {
+  return FAST_CHECK_IMPORT.test(source);
+}
+
 function rel(file) {
   return path.relative(ROOT, file).split(path.sep).join('/');
 }
@@ -147,6 +164,25 @@ describe('architecture', () => {
       });
     });
     expect(bad).to.deep.equal([]);
+  });
+
+  it('keeps fast-check out of the application source', () => {
+    const bad = walkAll(ROOT).map(rel).filter(file => {
+      return importsFastCheck(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    });
+    expect(bad, 'fast-check is a devDependency for tests only').to.deep.equal([]);
+  });
+
+  it('recognises a fast-check import and ignores a mention', () => {
+    expect(importsFastCheck("import fc from 'fast-check';")).to.equal(true);
+    expect(importsFastCheck('import fc from "fast-check";')).to.equal(true);
+    expect(importsFastCheck("import 'fast-check';")).to.equal(true);
+    expect(importsFastCheck("export {assert} from 'fast-check';")).to.equal(true);
+    expect(importsFastCheck('const fc = require("fast-check");')).to.equal(true);
+    expect(importsFastCheck("import('fast-check/lib/fast-check.js')")).to.equal(true);
+    expect(importsFastCheck("import fc from 'fast-check-extra';")).to.equal(false);
+    expect(importsFastCheck("// fast-check stays in the test suite")).to.equal(false);
+    expect(importsFastCheck("import Money from './Money';")).to.equal(false);
   });
 
   it('keeps the domain free of I/O and framework packages', () => {
