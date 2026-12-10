@@ -7,7 +7,7 @@ import fc from 'fast-check';
  * Pull requests use 100 runs. A deep run sets FC_NUM_RUNS (the nightly job
  * uses 10000). FC_SEED replays a printed seed. The seed is logged once for
  * the process and again for every assert, so a mocha retry cannot hide the
- * seed that failed.
+ * seed that failed. The failure text includes the error, not only the seed.
  *
  * Property specs also call `this.retries(0)`. The root hook in
  * `src/test/propertyHooks.cjs` does the same for `*.property.spec.js`.
@@ -75,7 +75,7 @@ function configure() {
   const numRuns = numRunsFrom(process.env.FC_NUM_RUNS);
   const seed = seedFrom(process.env.FC_SEED) ?? crypto.randomInt(SEED_MIN, SEED_MAX + 1);
   globalThis[MARK] = {numRuns, seed};
-  fc.configureGlobal({numRuns, seed, reporter: reportRun});
+  fc.configureGlobal({numRuns, seed, includeErrorInReport: true, reporter: reportRun});
   console.log(`fast-check seed=${seed} numRuns=${numRuns}`);
 }
 

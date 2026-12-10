@@ -36,6 +36,7 @@ jobs:
           FC_NUM_RUNS: "10000"
         run: |
           set -o pipefail
+          # test:property includes unit *.property.spec.js and itest *PropertySpec.js.
           npm run test:property 2>&1 | tee property-run.log
       - name: Print the seed
         if: always()
