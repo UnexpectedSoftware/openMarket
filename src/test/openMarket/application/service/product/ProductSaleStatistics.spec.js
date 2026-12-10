@@ -65,6 +65,7 @@ describe('Product sale statistics', () => {
   let connection;
   let repository;
   let useCase;
+  let clock;
 
   beforeEach(() => {
     connection = new SqliteConnection({filename: ':memory:'});
@@ -73,8 +74,18 @@ describe('Product sale statistics', () => {
       connection,
       queryService: new SqliteProductSaleQueryService()
     });
-    useCase = new ProductSaleStatistics({repository, clock: new SystemClock()});
+    clock = new SystemClock();
+    useCase = new ProductSaleStatistics({repository, clock});
   });
+
+  /**
+   * The shop's local day, not the host's. A UTC runner in the hour after
+   * midnight in Madrid is already on the next shop date.
+   * @returns {moment.Moment}
+   */
+  function shopDay() {
+    return moment.parseZone(clock.zonedNow().local).startOf('day');
+  }
 
   function at(day) {
     return day.format('DD/MM/YYYY') + ' 10:00:00';
@@ -95,7 +106,7 @@ describe('Product sale statistics', () => {
   }
 
   it('sums lines of the same product on the same day and fills quiet days', (done) => {
-    const yesterday = moment().startOf('day').subtract(1, 'day');
+    const yesterday = shopDay().subtract(1, 'day');
     repository.applyOrder({
       createdAt: at(yesterday),
       lines: [
@@ -112,7 +123,7 @@ describe('Product sale statistics', () => {
       expect(result.series).to.have.lengthOf(7);
       expect(result.quantity).to.equal(5);
       expect(result.amount).to.equal(10);
-      const gap = moment().startOf('day').subtract(2, 'days').format('YYYY-MM-DD');
+      const gap = shopDay().subtract(2, 'days').format('YYYY-MM-DD');
       expect(result.series.find(point => point.soldOn === gap).quantity).to.equal(0);
     });
   });
@@ -126,16 +137,16 @@ describe('Product sale statistics', () => {
   });
 
   it('buckets a year by month', (done) => {
-    const older = moment().startOf('day').subtract(4, 'months');
+    const older = shopDay().subtract(4, 'months');
     repository.applyOrder({
       createdAt: at(older),
       lines: [{barcode: '0001', name: 'Old cola', price: 1, quantity: 3}]
     });
     repository.applyOrder({
-      createdAt: at(moment().startOf('day')),
+      createdAt: at(shopDay()),
       lines: [{barcode: '0001', name: 'Old cola', price: 1, quantity: 1}]
     });
-    const range = resolveSalesWindow('year', moment());
+    const range = resolveSalesWindow('year', shopDay());
     read(done, '0001', 'year', result => {
       expect(result.series[0].soldOn).to.have.lengthOf(7);
       expect(result.series).to.have.lengthOf(fillSeries({
@@ -151,7 +162,7 @@ describe('Product sale statistics', () => {
 
   it('ranks by quantity, then amount, and keeps the current product name', (done) => {
     connection.database.prepare('UPDATE product SET image_name = ? WHERE barcode = ?').run('0001.png', '0001');
-    const today = at(moment().startOf('day'));
+    const today = at(shopDay());
     repository.applyOrder({
       createdAt: today,
       lines: [
@@ -194,7 +205,7 @@ describe('Product sale statistics', () => {
   });
 
   it('attaches the quantity sold in the same window last year', (done) => {
-    const today = moment().startOf('day');
+    const today = shopDay();
     repository.applyOrder({
       createdAt: at(today),
       lines: [

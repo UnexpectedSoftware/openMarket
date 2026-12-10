@@ -8,7 +8,7 @@
     "test": "cross-env NODE_ENV=test BABEL_DISABLE_CACHE=1 NODE_OPTIONS=--no-experimental-detect-module mocha --require ./src/test/domSetup.cjs \"src/test/openMarket/**/*.spec.js\"",
     "test-all": "npm run test && npm run test:integration",
     "test:integration": "cross-env NODE_ENV=test BABEL_DISABLE_CACHE=1 NODE_OPTIONS=--no-experimental-detect-module mocha \"src/itest/**/*.js\"",
-    "test:property": "cross-env NODE_ENV=test BABEL_DISABLE_CACHE=1 NODE_OPTIONS=--no-experimental-detect-module mocha --require ./src/test/domSetup.cjs --retries 0 \"src/test/openMarket/**/*.property.spec.js\"",
+    "test:property": "cross-env NODE_ENV=test BABEL_DISABLE_CACHE=1 NODE_OPTIONS=--no-experimental-detect-module mocha --require ./src/test/domSetup.cjs --retries 0 \"src/test/openMarket/**/*.property.spec.js\" \"src/itest/**/*PropertySpec.js\"",
     "test:ui": "playwright test",
     "typecheck": "tsc -p tsconfig.json",
     "coverage": "c8 --reporter=lcov --reporter=text-summary --include \"src/openMarket/**\" npm test",
