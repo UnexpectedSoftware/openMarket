@@ -103,23 +103,15 @@ jobs:
           HEAD=$(node -p "require('./package.json').version")
           node .github/scripts/version-decision.js "$BASE" "$HEAD"
 
-  package:
+  # Linux x64 is what the production shop runs. Pull requests package only this
+  # leg, and ci-ok depends on it. A matrix job has one result, so Windows and
+  # macOS are a separate matrix: a cancelled or failed runner there cannot turn
+  # ci-ok red. publish still requires every platform package to succeed.
+  package-linux:
+    name: package (linux)
     needs: [changes, test-and-build]
-    if: success() && needs.changes.outputs.code == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master')
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            npm_script: package-linux
-            artifact: linux
-          - os: windows-latest
-            npm_script: package-win
-            artifact: windows
-          - os: macos-latest
-            npm_script: package-mac
-            artifact: macos
+    if: success() && needs.changes.outputs.code == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -128,11 +120,10 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Package
-        run: npm run ${{ matrix.npm_script }}
+        run: npm run package-linux
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
       - name: Smoke-launch Linux installers
-        if: matrix.artifact == 'linux'
         env:
           OPENMARKET_SMOKE: "1"
         run: |
@@ -150,6 +141,43 @@ jobs:
           bin=$(find /opt -type f -name openmarket -executable | head -n 1)
           test -n "$bin"
           node .github/scripts/smoke-launch.js xvfb-run -a "$bin" --no-sandbox --disable-gpu
+      - name: Upload Linux installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: openmarket-linux
+          if-no-files-found: error
+          path: |
+            release/*.AppImage
+            release/*.deb
+
+  # Windows and macOS. Not on pull requests. Master pushes and tag builds still
+  # package both. This job does not gate ci-ok.
+  package:
+    name: package (${{ matrix.artifact }})
+    needs: [changes, test-and-build]
+    if: success() && needs.changes.outputs.code == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            npm_script: package-win
+            artifact: windows
+          - os: macos-latest
+            npm_script: package-mac
+            artifact: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Package
+        run: npm run ${{ matrix.npm_script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
       - name: Smoke-launch Windows installer
         if: matrix.artifact == 'windows'
         timeout-minutes: 5
@@ -189,15 +217,6 @@ jobs:
           bin=$(find /tmp/openmarket-smoke -type f -path '*.app/Contents/MacOS/OpenMarket' | head -n 1)
           test -n "$bin"
           node .github/scripts/smoke-launch.js "$bin" --disable-gpu --no-sandbox
-      - name: Upload Linux installers
-        if: matrix.artifact == 'linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: openmarket-linux
-          if-no-files-found: error
-          path: |
-            release/*.AppImage
-            release/*.deb
       - name: Upload Windows installer
         if: matrix.artifact == 'windows'
         uses: actions/upload-artifact@v4
@@ -215,10 +234,12 @@ jobs:
             release/*.dmg
             release/*.zip
 
-  # Single stable check for rulesets: passes when every job succeeded or was skipped.
+  # Single stable check for rulesets. Needs the Linux package only, so a
+  # cancelled or failed Windows or macOS leg does not fail this check.
+  # Passes when every needed job succeeded or was skipped (docs-only).
   ci-ok:
     if: always()
-    needs: [changes, test-and-build, quality, version-decision, package]
+    needs: [changes, test-and-build, quality, version-decision, package-linux]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -229,9 +250,11 @@ jobs:
             case "$r" in success|skipped) ;; *) echo "A required job ended as $r"; exit 1;; esac
           done
 
+  # Release gate. Runs on a master push only after Linux, Windows and macOS
+  # have all succeeded. A skipped or failed platform does not publish.
   publish:
-    needs: package
-    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [package-linux, package]
+    if: (!cancelled()) && github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.package-linux.result == 'success' && needs.package.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
