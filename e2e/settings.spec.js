@@ -3,7 +3,7 @@ const {DatabaseSync} = require('node:sqlite');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const {assertDist, launchApp, closeApp, chooseMenu} = require('./launch');
+const {assertDist, launchApp, closeApp, chooseMenu, gotoScreen} = require('./launch');
 
 const FAKE_PRINTER = {OPENMARKET_FAKE_PRINTER: '1'};
 
@@ -29,7 +29,7 @@ test('saves the shop and shows its NIF on a new order', async () => {
   const first = await launchApp({userData});
   try {
     await first.window.setViewportSize({width: 1366, height: 768});
-    await first.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(first.window, 'Ajustes');
     await expect(first.window.getByRole('heading', {name: 'Comercio'})).toBeVisible();
     await first.window.getByRole('textbox', {name: 'NIF'}).fill('B12345674');
     await first.window.getByRole('textbox', {name: 'Razón social'}).fill('Ultramarinos Pérez SL');
@@ -47,7 +47,7 @@ test('saves the shop and shows its NIF on a new order', async () => {
 
   const second = await launchApp({userData});
   try {
-    await second.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(second.window, 'Ajustes');
     await expect(second.window.getByRole('textbox', {name: 'NIF'})).toHaveValue('B12345674');
     await expect(second.window.getByRole('textbox', {name: 'Razón social'})).toHaveValue('Ultramarinos Pérez SL');
     await expect(second.window.getByRole('textbox', {name: 'Teléfono'})).toHaveValue('600111222');
@@ -66,7 +66,7 @@ test('saves the printer, prints a sample, and keeps Español', async () => {
   const first = await launchApp({userData, env: FAKE_PRINTER});
   try {
     await first.window.setViewportSize({width: 1366, height: 768});
-    await first.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(first.window, 'Ajustes');
     await expect(first.window.getByRole('heading', {name: 'Impresora'})).toBeVisible();
     await first.window.getByRole('textbox', {name: 'Nombre comercial'}).fill('Ultramarinos Pérez');
     await first.window.getByRole('combobox', {name: 'Tipo'}).selectOption({label: 'Star'});
@@ -81,7 +81,7 @@ test('saves the printer, prints a sample, and keeps Español', async () => {
   const logFile = path.join(userData, 'printer-log.jsonl');
   try {
     await second.window.setViewportSize({width: 1366, height: 768});
-    await second.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(second.window, 'Ajustes');
     await expect(second.window.getByRole('combobox', {name: 'Tipo'})).toHaveValue('star');
     await expect(second.window.getByRole('textbox', {name: 'Interfaz'})).toHaveValue('tcp://127.0.0.1:9100');
     await expect(second.window.getByRole('combobox', {name: 'Idioma'})).toHaveValue('es');

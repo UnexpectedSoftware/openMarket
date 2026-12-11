@@ -7,6 +7,7 @@ const {
   launchApp,
   closeApp,
   chooseMenu,
+  gotoScreen,
   seedShop,
   scanBarcode,
   confirmPayment
@@ -64,7 +65,7 @@ test('prints a plugin QR before the shop header', async () => {
   await seedShop(userData, MILK);
   const first = await launchApp({userData, env: FAKE_PRINTER});
   try {
-    await first.window.getByRole('link', {name: 'Plugins'}).click();
+    await gotoScreen(first.window, 'Plugins');
     await first.window.getByRole('checkbox', {name: 'Enabled Fiscal'}).click();
     await expect(first.window.getByText('Restart OpenMarket to apply this change.')).toBeVisible();
   } finally {
@@ -111,7 +112,7 @@ test('changing the theme does not change the receipt blocks', async () => {
     await expect.poll(() => fs.existsSync(logFile)).toBe(true);
     const before = fs.readFileSync(logFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
 
-    await session.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(session.window, 'Ajustes');
     await session.window.getByRole('radio', {name: 'Unexpected Neon', exact: true}).click();
     await session.window.getByRole('button', {name: 'Guardar', exact: true}).click();
     await expect(session.window.getByText('Ajustes guardados').first()).toBeVisible();
@@ -137,7 +138,7 @@ test('saves print mode, header, and paper width', async () => {
   const logFile = path.join(userData, 'printer-log.jsonl');
   try {
     await session.window.setViewportSize({width: 1366, height: 768});
-    await session.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(session.window, 'Ajustes');
     await expect(session.window.getByRole('heading', {name: 'Ticket'})).toBeVisible();
     await session.window.getByRole('combobox', {name: 'Al imprimir'}).selectOption({label: 'Siempre'});
     await session.window.getByRole('textbox', {name: 'Cabecera'}).fill('Gracias');
@@ -168,7 +169,7 @@ test('saves print mode, header, and paper width', async () => {
     await expect(session.window.getByRole('button', {name: 'Imprimir ticket'})).toHaveCount(0);
     const afterAlways = fs.readFileSync(logFile, 'utf8');
 
-    await session.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(session.window, 'Ajustes');
     await session.window.getByRole('combobox', {name: 'Al imprimir'}).selectOption({label: 'Nunca'});
     await session.window.getByRole('button', {name: 'Guardar', exact: true}).click();
     await expect(session.window.getByText('Ajustes guardados').first()).toBeVisible();
@@ -179,7 +180,7 @@ test('saves print mode, header, and paper width', async () => {
     await expect(session.window.getByText('Order saved!')).toHaveCount(0);
     expect(fs.readFileSync(logFile, 'utf8')).toBe(afterAlways);
 
-    await session.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(session.window, 'Ajustes');
     await session.window.getByRole('combobox', {name: 'Al imprimir'}).selectOption({label: 'Preguntar'});
     await session.window.getByRole('button', {name: 'Guardar', exact: true}).click();
     await expect(session.window.getByText('Ajustes guardados').first()).toBeVisible();
@@ -200,7 +201,7 @@ test('saves print mode, header, and paper width', async () => {
 
   const second = await launchApp({userData, env: FAKE_PRINTER});
   try {
-    await second.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(second.window, 'Ajustes');
     await expect(second.window.getByRole('combobox', {name: 'Al imprimir'})).toHaveValue('ask');
     await expect(second.window.getByRole('combobox', {name: 'Plantilla'})).toHaveValue('classic-58');
     await expect(second.window.getByRole('textbox', {name: 'Cabecera'})).toHaveValue('Gracias');

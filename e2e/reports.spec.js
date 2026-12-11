@@ -1,5 +1,5 @@
 const {test, expect} = require('@playwright/test');
-const {assertDist, launchApp, closeApp} = require('./launch');
+const {assertDist, launchApp, closeApp, gotoScreen} = require('./launch');
 const {shopDay} = require('./seed');
 
 // 18 Nov 2026 23:04 Europe/Madrid. The 30-day chart lost its first column here.
@@ -61,7 +61,7 @@ async function expectChartAt(now) {
     }
     await window.setViewportSize({width: 1366, height: 768});
     await window.getByRole('heading', {name: 'Vender'}).waitFor();
-    await window.getByRole('link', {name: /^Informes\b/}).click();
+    await gotoScreen(window, 'Informes');
     await window.getByRole('heading', {name: 'Resumen', exact: true}).waitFor();
     await expect(window.locator('.report-chart-card .om-card-title')).toHaveText('Ventas por día');
     await expect(window.locator('.report-column')).toHaveCount(7);

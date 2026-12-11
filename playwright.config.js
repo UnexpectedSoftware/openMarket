@@ -5,5 +5,15 @@ module.exports = defineConfig({
   timeout: 30000,
   workers: 1,
   fullyParallel: false,
-  reporter: 'list'
+  retries: process.env.CI ? 1 : 0,
+  expect: {timeout: 10000},
+  use: {
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure'
+  },
+  reporter: [
+    ['list'],
+    ['html', {open: 'never'}],
+    ['json', {outputFile: 'test-results/results.json'}]
+  ]
 });

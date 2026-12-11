@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const {DatabaseSync} = require('node:sqlite');
 const {test, expect} = require('@playwright/test');
-const {assertDist, launchApp, closeApp, seedTheme} = require('./launch');
+const {assertDist, launchApp, closeApp, gotoScreen, seedTheme} = require('./launch');
 
 function storedTheme(userData) {
   const database = new DatabaseSync(path.join(userData, 'openmarket.sqlite'), {
@@ -34,19 +34,19 @@ test('a saved theme stays after leaving Settings', async () => {
   const session = await launchApp({userData});
   try {
     await session.window.setViewportSize({width: 1366, height: 768});
-    await session.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(session.window, 'Ajustes');
     await session.window.getByRole('radio', {name: 'Mostrador Noche', exact: true}).click();
     await expect.poll(() => session.window.evaluate(() => document.documentElement.dataset.theme))
       .toBe('mostrador-noche');
     await session.window.getByRole('button', {name: 'Guardar', exact: true}).click();
     await expect(session.window.getByText('Ajustes guardados').first()).toBeVisible();
 
-    await session.window.getByRole('link', {name: 'Vender', exact: true}).click();
+    await gotoScreen(session.window, 'Vender');
     await expect(session.window.getByRole('heading', {name: "Vender"})).toBeVisible();
     await expect.poll(() => session.window.evaluate(() => document.documentElement.dataset.theme))
       .toBe('mostrador-noche');
 
-    await session.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(session.window, 'Ajustes');
     await expect(session.window.getByRole('radio', {name: 'Mostrador Noche', exact: true}))
       .toHaveAttribute('aria-checked', 'true');
 
@@ -61,7 +61,7 @@ test('the shop Save confirmation keeps the theme after leaving Settings', async 
   const session = await launchApp({userData});
   try {
     await session.window.setViewportSize({width: 1366, height: 768});
-    await session.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(session.window, 'Ajustes');
     await expect(session.window.getByRole('heading', {name: 'Comercio'})).toBeVisible();
     await session.window.getByRole('radio', {name: 'Mostrador Noche', exact: true}).click();
     await expect.poll(() => session.window.evaluate(() => document.documentElement.dataset.theme))
@@ -70,7 +70,7 @@ test('the shop Save confirmation keeps the theme after leaving Settings', async 
     await session.window.getByRole('button', {name: 'Guardar', exact: true}).click();
     await expect(session.window.getByText('Ajustes guardados').first()).toBeVisible();
 
-    await session.window.getByRole('link', {name: 'Vender', exact: true}).click();
+    await gotoScreen(session.window, 'Vender');
     await expect(session.window.getByRole('heading', {name: "Vender"})).toBeVisible();
     await expect.poll(() => session.window.evaluate(() => document.documentElement.dataset.theme))
       .toBe('mostrador-noche');
@@ -84,7 +84,7 @@ test('the shop Save confirmation keeps the theme after leaving Settings', async 
     await restarted.window.waitForURL(/app\.html/, {waitUntil: 'domcontentloaded'});
     await expect.poll(() => restarted.window.evaluate(() => document.documentElement.dataset.theme))
       .toBe('mostrador-noche');
-    await restarted.window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+    await gotoScreen(restarted.window, 'Ajustes');
     await expect(restarted.window.getByRole('radio', {name: 'Mostrador Noche', exact: true}))
       .toHaveAttribute('aria-checked', 'true');
   } finally {
@@ -123,7 +123,7 @@ test('each theme persists and is applied before the first paint', async () => {
         }
 
         await restarted.window.setViewportSize({width: 1366, height: 768});
-        await restarted.window.getByRole('link', {name: 'Vender', exact: true}).click();
+        await gotoScreen(restarted.window, 'Vender');
         await expect(restarted.window.getByRole('heading', {name: 'Vender'})).toBeVisible();
       } finally {
         await closeApp(restarted.app, userData, {keep: true});

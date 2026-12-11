@@ -61,6 +61,18 @@ jobs:
           sudo apt-get install -y xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libasound2t64 libgbm1 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libxfixes3 libcups2
       - name: UI
         run: xvfb-run -a npm run test:ui
+      - name: Flaky budget
+        run: node .github/scripts/flaky-budget.js test-results/results.json
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            test-results/
+            playwright-report/
 
   # Quality report (CRAP + duplication) from tools/quality. Report-only: findings never fail CI.
   # Mutation testing is too slow for CI; run `npm run mutate -- <file>` locally.

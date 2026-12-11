@@ -1,5 +1,5 @@
 const {test, expect} = require('@playwright/test');
-const {assertDist, launchApp, closeApp, scanBarcode, confirmPayment, dismissTicket} = require('./launch');
+const {assertDist, launchApp, closeApp, gotoScreen, scanBarcode, confirmPayment, dismissTicket} = require('./launch');
 
 test.beforeAll(() => {
   assertDist();
@@ -22,7 +22,7 @@ test('sells down to the minimum and updates the tile badge and the nav count', a
   });
   try {
     await window.setViewportSize({width: 1366, height: 768});
-    await window.getByRole('link', {name: 'Vender', exact: true}).click();
+    await gotoScreen(window, 'Vender');
     await expect(window.getByRole('heading', {name: 'Vender'})).toBeVisible();
     await expect(window.locator('.sell-tile', {hasText: 'Milk'}).getByText(/Quedan/)).toHaveCount(0);
     await expect(window.locator('.nav-rail-count')).toHaveCount(0);
@@ -44,7 +44,7 @@ test('sells down to the minimum and updates the tile badge and the nav count', a
     await scanBarcode(window, '8400000000318');
     await expect(window.locator('.sell-line', {hasText: 'Milk'}).getByText('Quedan 1', {exact: true})).toBeVisible();
 
-    await window.getByRole('link', {name: /^Informes\b/}).click();
+    await gotoScreen(window, 'Informes');
     await expect(window.getByRole('heading', {name: 'Resumen'})).toBeVisible();
     await expect(window.getByRole('heading', {name: 'Stock bajo'})).toBeVisible();
     await expect(window.locator('.report-stock-row', {hasText: 'Milk'})).toBeVisible();
