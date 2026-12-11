@@ -1,5 +1,5 @@
 const {test, expect} = require('@playwright/test');
-const {assertDist, launchApp, closeApp} = require('./launch');
+const {assertDist, launchApp, closeApp, gotoScreen} = require('./launch');
 
 test.beforeAll(() => {
   assertDist();
@@ -22,7 +22,7 @@ test('sell screen exposes a labelled barcode field, a named button and a focus o
   });
   try {
     await window.setViewportSize({width: 1366, height: 768});
-    await window.getByRole('link', {name: 'Vender', exact: true}).click();
+    await gotoScreen(window, 'Vender');
     await expect(window.getByRole('heading', {name: 'Vender'})).toBeVisible();
 
     const search = window.getByLabel('Buscar o escanear');

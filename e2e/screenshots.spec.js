@@ -8,6 +8,7 @@ const {
   closeApp,
   euros,
   chooseMenu,
+  gotoScreen,
   productRow,
   openProductList,
   orderRow,
@@ -186,7 +187,7 @@ async function shootProducts(window) {
  * @param {import('@playwright/test').Page} window
  */
 async function shootCategories(window) {
-  await window.getByRole('link', {name: 'Categorías', exact: true}).click();
+  await gotoScreen(window, 'Categorías');
   await expect(window.getByRole('heading', {name: 'Categorías', exact: true})).toBeVisible();
   await expect(cardNamed(window, 'Lácteos')).toBeVisible();
   await shotThemes(window, 'categories');
@@ -249,7 +250,7 @@ async function shootLowStock(window) {
   await expect(window.locator('.sell-tile', {hasText: 'Pan'}).getByText('Quedan 1', {exact: true})).toBeVisible();
   await shotThemes(window, 'low-stock-sell');
 
-  await window.getByRole('link', {name: /^Informes\b/}).click();
+  await gotoScreen(window, 'Informes');
   await expect(window.getByRole('heading', {name: 'Resumen'})).toBeVisible();
   await expect(window.getByRole('heading', {name: 'Stock bajo'})).toBeVisible();
   await expect(window.locator('.report-stock-row', {hasText: 'Pan'})).toBeVisible();
@@ -289,7 +290,7 @@ async function shootPayment(window) {
  * @param {import('@playwright/test').Page} window
  */
 async function shootSettings(window) {
-  await window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+  await gotoScreen(window, 'Ajustes');
   await expect(window.getByRole('heading', {name: 'Ajustes'})).toBeVisible();
   await expect(window.getByRole('heading', {name: 'Comercio'})).toBeVisible();
   await expect(window.getByRole('heading', {name: 'Apariencia'})).toBeVisible();

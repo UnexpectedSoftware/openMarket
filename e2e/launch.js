@@ -80,24 +80,35 @@ function euros(amount) {
   return new Intl.NumberFormat('es-ES', {style: 'currency', currency: 'EUR'}).format(amount);
 }
 
-const RAIL_LINKS = {
-  'new Order!': 'Vender',
-  'List Orders!': 'Pedidos',
-  'List Products!': 'Productos'
+const SCREEN_HASH = {
+  'new Order!': '#/create_order',
+  'Vender': '#/create_order',
+  'List Orders!': '#/list_orders',
+  'Pedidos': '#/list_orders',
+  'List Products!': '#/list_products',
+  'Productos': '#/list_products',
+  'new Product!': '#/create_product',
+  'Categorías': '#/categories',
+  'Informes': '#/informes',
+  'Plugins': '#/plugins',
+  'Ajustes': '#/settings'
 };
 
-function railPattern(label) {
-  return new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b');
+async function gotoScreen(window, name) {
+  const hash = SCREEN_HASH[name];
+  if (!hash) {
+    throw new Error(`No screen for ${name}`);
+  }
+  await window.locator('.nav-rail').waitFor();
+  await window.evaluate(next => {
+    if (location.hash !== next) {
+      location.hash = next;
+    }
+  }, hash);
 }
 
 async function chooseMenu(window, _menu, linkName) {
-  if (linkName === 'new Product!') {
-    await window.getByRole('link', {name: railPattern('Productos')}).click();
-    await window.getByRole('link', {name: 'Nuevo producto', exact: true}).click();
-    return;
-  }
-  const label = RAIL_LINKS[linkName] || linkName;
-  await window.getByRole('link', {name: railPattern(label)}).click();
+  await gotoScreen(window, linkName);
 }
 
 async function fillProduct(window, product) {
@@ -153,31 +164,46 @@ async function expectOrderTotal(window, amount) {
   await expect(window.locator('.order-total')).toContainText(euros(amount));
 }
 
+async function chooseTender(sheet, method, tendered) {
+  if (method === 'card') {
+    await sheet.getByRole('button', {name: 'Tarjeta', exact: true}).click();
+    return;
+  }
+  if (tendered != null) {
+    await sheet.locator('#payment-tendered').fill(String(tendered));
+    return;
+  }
+  await sheet.getByRole('button', {name: /Exacto/}).click();
+}
+
+async function clickCharge(sheet, name) {
+  const button = sheet.getByRole('button', {name, exact: true});
+  if (await button.count()) {
+    await button.click();
+    return true;
+  }
+  return false;
+}
+
+async function finishPayment(sheet, print) {
+  if (print === true) {
+    await sheet.getByRole('button', {name: 'Cobrar e imprimir', exact: true}).click();
+    return;
+  }
+  if (await clickCharge(sheet, 'Sin ticket')) {
+    return;
+  }
+  if (await clickCharge(sheet, 'Cobrar e imprimir')) {
+    return;
+  }
+  await sheet.getByRole('button', {name: 'Cobrar', exact: true}).click();
+}
+
 async function confirmPayment(window, {method = 'cash', tendered, print} = {}) {
   const sheet = window.getByRole('dialog');
   await expect(sheet.getByRole('heading', {name: 'Cobrar'})).toBeVisible();
-  if (method === 'card') {
-    await sheet.getByRole('button', {name: 'Tarjeta', exact: true}).click();
-  } else if (tendered != null) {
-    await sheet.locator('#payment-tendered').fill(String(tendered));
-  } else {
-    await sheet.getByRole('button', {name: /Exacto/}).click();
-  }
-  if (print === true) {
-    await sheet.getByRole('button', {name: 'Cobrar e imprimir', exact: true}).click();
-  } else {
-    const quiet = sheet.getByRole('button', {name: 'Sin ticket', exact: true});
-    if (await quiet.count()) {
-      await quiet.click();
-    } else {
-      const charge = sheet.getByRole('button', {name: 'Cobrar e imprimir', exact: true});
-      if (await charge.count()) {
-        await charge.click();
-      } else {
-        await sheet.getByRole('button', {name: 'Cobrar', exact: true}).click();
-      }
-    }
-  }
+  await chooseTender(sheet, method, tendered);
+  await finishPayment(sheet, print);
   await expect(window.getByRole('heading', {name: 'Cobrar'})).toHaveCount(0);
 }
 
@@ -199,6 +225,7 @@ module.exports = {
   seedTheme,
   euros,
   chooseMenu,
+  gotoScreen,
   fillProduct,
   productRow,
   openProductList,

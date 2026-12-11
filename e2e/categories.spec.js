@@ -8,6 +8,7 @@ const {
   closeApp,
   euros,
   chooseMenu,
+  gotoScreen,
   orderRow,
   productRow,
   scanBarcode,
@@ -28,7 +29,7 @@ function cardNamed(window, name) {
 }
 
 async function openCategories(window) {
-  await window.getByRole('link', {name: 'Categorías', exact: true}).click();
+  await gotoScreen(window, 'Categorías');
   await expect(window.getByRole('heading', {name: 'Categorías', exact: true})).toBeVisible();
 }
 

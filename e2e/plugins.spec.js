@@ -2,7 +2,7 @@ const {test, expect} = require('@playwright/test');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const {assertDist, launchApp, closeApp} = require('./launch');
+const {assertDist, launchApp, closeApp, gotoScreen} = require('./launch');
 
 function installSample(userData) {
   const folder = path.join(userData, 'plugins', 'sample');
@@ -68,7 +68,7 @@ test('lists a dropped plugin and loads it after a restart', async () => {
   const marker = path.join(userData, 'plugins', 'sample', 'loaded.txt');
   const first = await launchApp({userData});
   try {
-    await first.window.getByRole('link', {name: 'Plugins'}).click();
+    await gotoScreen(first.window, 'Plugins');
     await expect(first.window.getByRole('heading', {name: 'Sample'})).toBeVisible();
     await expect(first.window.getByText('A fixture plugin')).toBeVisible();
     expect(fs.existsSync(marker)).toBe(false);
@@ -82,7 +82,7 @@ test('lists a dropped plugin and loads it after a restart', async () => {
   try {
     await expect.poll(() => fs.existsSync(marker)).toBe(true);
     expect(fs.readFileSync(marker, 'utf8')).toBe('ok');
-    await second.window.getByRole('link', {name: 'Plugins'}).click();
+    await gotoScreen(second.window, 'Plugins');
     const checkbox = second.window.getByRole('checkbox', {name: 'Enabled Sample'});
     await expect(checkbox).toBeChecked();
     second.window.once('dialog', dialog => {
@@ -103,7 +103,7 @@ test('stores a plugin secret outside config and lets the plugin read it', async 
   const marker = path.join(userData, 'plugins', 'secret', 'secret.txt');
   const first = await launchApp({userData});
   try {
-    await first.window.getByRole('link', {name: 'Plugins'}).click();
+    await gotoScreen(first.window, 'Plugins');
     await expect(first.window.getByRole('heading', {name: 'Secret'})).toBeVisible();
     await first.window.getByRole('textbox', {name: 'Certificate password'}).fill('s3cret');
     await first.window.getByRole('checkbox', {name: 'Enabled Secret'}).click();

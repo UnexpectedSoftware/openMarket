@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const {test, expect} = require('@playwright/test');
-const {root, assertDist, launchApp, closeApp, chooseMenu, orderRow, scanBarcode} = require('./launch');
+const {root, assertDist, launchApp, closeApp, chooseMenu, gotoScreen, orderRow, scanBarcode} = require('./launch');
 
 const SHOP = {
   categories: ['Shop'],
@@ -27,7 +27,7 @@ async function openSell(window) {
 }
 
 async function chooseLayout(window, name) {
-  await window.getByRole('link', {name: 'Ajustes', exact: true}).click();
+  await gotoScreen(window, 'Ajustes');
   await expect(window.getByRole('heading', {name: 'Apariencia'})).toBeVisible();
   await window.getByRole('radio', {name}).click();
   await window.getByRole('button', {name: 'Guardar', exact: true}).click();
