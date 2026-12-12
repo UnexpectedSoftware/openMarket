@@ -381,9 +381,42 @@ function storedLine(line, id) {
 }
 
 /**
+ * Fields stored on an invoice after the identity and money checks.
+ * @typedef {object} InvoiceHeader
+ * @property {string} id
+ * @property {InvoiceNumber} invoiceNumber
+ * @property {string} issuedAt
+ * @property {string} issueDate
+ * @property {string} type
+ * @property {InvoiceIssuer | null} issuer
+ * @property {InvoiceCorrection | null} corrects
+ * @property {string | null} reason
+ * @property {string | null} orderId
+ * @property {string} status
+ * @property {string | null} cancelledAt
+ * @property {InvoiceLine[]} lines
+ * @property {Money} total
+ * @property {Array<{rate: VatRate, base: Money, quota: Money, gross: Money}>} breakdown
+ */
+
+/**
  * Checks the document's identity, type, and money, then returns the fields to store.
  * @param {object} params
- * @returns {object}
+ * @param {string} params.id
+ * @param {InvoiceNumber} params.invoiceNumber
+ * @param {string} params.issuedAt
+ * @param {string} [params.issueDate]
+ * @param {InvoiceIssuer | null} [params.issuer]
+ * @param {string} [params.type]
+ * @param {InvoiceLine[]} params.lines
+ * @param {string | null} [params.orderId]
+ * @param {string} params.status
+ * @param {string | null} [params.cancelledAt]
+ * @param {Money | number | string} params.total
+ * @param {Array<{rate: VatRate | object, base: Money | number, quota: Money | number, gross: Money | number}>} [params.breakdown]
+ * @param {InvoiceCorrection | null} [params.corrects]
+ * @param {string | null} [params.reason]
+ * @returns {InvoiceHeader}
  */
 function invoiceHeader(params) {
   const id = requireId(params.id);
