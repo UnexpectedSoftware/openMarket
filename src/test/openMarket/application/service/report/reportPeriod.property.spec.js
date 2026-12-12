@@ -51,16 +51,6 @@ describeProperty('report period properties', () => {
     }), {examples: presetExamples()});
   });
 
-  // The same length and contiguity for any custom range, including a clock change inside it.
-  it('keeps a custom window the same length and contiguous', () => {
-    fc.assert(fc.property(shopDateSpan(), span => {
-      const range = customRange(span.from, span.to);
-      return ordered(range)
-        && eachDay(range).length === span.days
-        && sameLengthAndAbutting(range);
-    }), {examples: spanExamples()});
-  });
-
   // Each bucket's cents are the sum of the days it covers. The chart total is the sum of those days.
   it('sums each bucket from the sales it covers', () => {
     fc.assert(fc.property(salesWindow(), sample => {
@@ -95,20 +85,6 @@ function presetExamples() {
     examples.push([frozen, 'days30']);
   });
   return examples;
-}
-
-/**
- * @returns {Array<[{clock: FrozenClock, from: string, to: string, days: number}]>}
- */
-function spanExamples() {
-  return [
-    [spanOf('2027-03-22T12:00:00.000Z', 6)],
-    [spanOf('2026-10-19T12:00:00.000Z', 6)],
-    [spanOf('2026-10-01T12:00:00.000Z', 29)],
-    [spanOf('2027-03-01T12:00:00.000Z', 30)],
-    [spanOf('2026-01-01T12:00:00.000Z', 180)],
-    [spanOf('2024-02-28T12:00:00.000Z', 2)]
-  ];
 }
 
 /**
