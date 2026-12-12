@@ -122,6 +122,33 @@ describe('coreBlocks', () => {
     expect(texts({totalCents: 100, payment: {method: 'bizum'}})).to.include('Bizum');
   });
 
+  it('prints a corrective total with one minus', () => {
+    const lines = texts({
+      type: 'R5',
+      invoiceNumber: 'R2026/000001',
+      issueDate: '2026-11-01',
+      issuedAt: '2026-11-01T23:17:00+01:00',
+      corrects: {invoiceId: 'f2', invoiceNumber: '2026/000042', issueDate: '2026-10-15'},
+      lines: [{
+        name: 'Leche',
+        quantityMilli: 1000,
+        unitPriceCents: 150,
+        amountCents: -150,
+        weighted: false
+      }],
+      totalCents: -150,
+      vatBreakdown: [{kind: 'S1', percent: 21, cause: null, baseCents: -124, quotaCents: -26}]
+    });
+    expect(lines).to.include('FACTURA RECTIFICATIVA');
+    expect(lines).to.include('Rectifica 2026/000042');
+    expect(lines).to.include('TOTAL ' + formatEuroCents(-150));
+    expect(lines.join('\n')).to.include(formatEuroCents(-150));
+    expect(lines.join('\n')).to.include('base ' + formatEuroCents(-124));
+    expect(lines.join('\n')).to.not.include('--');
+    expect(lines.join('\n')).to.not.include('NaN');
+    expect(formatEuroCents(-150)).to.equal('-1,50\u00a0€');
+  });
+
   it('returns nothing for an empty payload', () => {
     expect(coreBlocks(null)).to.deep.equal([]);
     expect(coreBlocks(undefined)).to.deep.equal([]);

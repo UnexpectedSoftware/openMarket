@@ -1,4 +1,6 @@
 import Money from '../money/Money';
+import InvalidMoneyError from '../money/InvalidMoneyError';
+import roundHalfAwayFromZero from '../money/roundHalfAway';
 import VatRate from './VatRate';
 
 /**
@@ -11,8 +13,9 @@ import VatRate from './VatRate';
  */
 
 /**
- * Per-rate VAT breakdown. The base is rounded half-up once per rate, not per line,
- * so the bases and quotas add up to the invoice total.
+ * Per-rate VAT breakdown. The base is rounded half away from zero once per rate,
+ * not per line, so the bases and quotas add up to the invoice total.
+ * A negative gross is the exact mirror of the positive gross.
  */
 export default class VatBreakdown {
 
@@ -53,8 +56,11 @@ function baseOf(gross, rate) {
   }
   const denominator = 100 + rate.percent;
   const product = gross.cents * 100;
-  const quotient = Math.floor(product / denominator);
-  const remainder = product % denominator;
-  const cents = remainder * 2 >= denominator ? quotient + 1 : quotient;
-  return Money.ofCents(cents);
+  if (!Number.isSafeInteger(product)) {
+    throw new InvalidMoneyError({
+      message: 'VAT base is outside the range that can be stored exactly',
+      value: product
+    });
+  }
+  return Money.ofCents(roundHalfAwayFromZero(product, denominator));
 }

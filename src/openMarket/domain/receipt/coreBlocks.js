@@ -24,9 +24,13 @@ export function coreBlocks(payload) {
   if (payload.issuer && payload.issuer.nif) {
     blocks.push(text('NIF ' + payload.issuer.nif, {align: 'center'}));
   }
-  blocks.push(text('FACTURA SIMPLIFICADA', {align: 'center'}));
+  const corrective = payload.type === 'R5';
+  blocks.push(text(corrective ? 'FACTURA RECTIFICATIVA' : 'FACTURA SIMPLIFICADA', {align: 'center'}));
   if (payload.invoiceNumber) {
     blocks.push(text(payload.invoiceNumber, {align: 'center'}));
+  }
+  if (corrective && payload.corrects && payload.corrects.invoiceNumber) {
+    blocks.push(text('Rectifica ' + payload.corrects.invoiceNumber, {align: 'center'}));
   }
   const when = formatTicketWhen(payload.issueDate, payload.issuedAt);
   if (when) {

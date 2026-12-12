@@ -15,8 +15,9 @@ import {
 /**
  * Money is an integer number of cents. Totals add those cents.
  * `fromEuros` parses decimal text. It does not multiply a float.
- * `times` is half-up on `priceCents * qtyMilli / 1000` for a non-negative
- * price and quantity, and the line stays within half a cent of that product.
+ * `times` rounds half away from zero on `priceCents * qtyMilli / 1000`.
+ * A negative price or quantity is the exact mirror of the positive line.
+ * A non-negative line stays within half a cent of the exact product.
  */
 describeProperty('Money properties', () => {
   it('adds cents with no float drift', () => {
@@ -82,22 +83,17 @@ describeProperty('Money properties', () => {
     }));
   });
 
-  it('rejects a negative price or quantity with InvalidMoneyError', () => {
-    const negativePrice = fc.integer({min: -LINE_PRICE_MAX_CENTS, max: -1});
-    const negativeQty = fc.integer({min: -LINE_QUANTITY_MAX_MILLI, max: -1});
-    const pair = fc.oneof(
-      fc.tuple(negativePrice, lineQuantityMilli()),
-      fc.tuple(linePriceCents(), negativeQty),
-      fc.tuple(negativePrice, negativeQty)
-    );
-    fc.assert(fc.property(pair, ([price, qty]) => {
-      try {
-        Money.ofCents(price).times(Quantity.ofMilli(qty));
-        return false;
-      } catch (error) {
-        return error instanceof InvalidMoneyError;
-      }
-    }));
+  // property: domain
+  it('prices a negative line as the mirror of the positive line', () => {
+    const price = fc.integer({min: -LINE_PRICE_MAX_CENTS, max: LINE_PRICE_MAX_CENTS});
+    const qty = fc.integer({min: -LINE_QUANTITY_MAX_MILLI, max: LINE_QUANTITY_MAX_MILLI});
+    fc.assert(fc.property(price, qty, (cents, milli) => {
+      const positive = Money.ofCents(Math.abs(cents)).times(Quantity.ofMilli(Math.abs(milli))).cents;
+      const signed = Money.ofCents(cents).times(Quantity.ofMilli(milli)).cents;
+      const sameSign = (cents < 0) === (milli < 0);
+      const expected = cents === 0 || milli === 0 ? 0 : (sameSign ? positive : -positive);
+      return signed === expected && Math.abs(signed * 1000 - cents * milli) <= 500;
+    }), {examples: [[1850, -350], [-1850, 350], [-1850, -350], [1850, 350]]});
   });
 
   it('rejects a cent amount that is not an integer', () => {

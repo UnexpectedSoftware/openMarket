@@ -30,6 +30,21 @@ describe('VatBreakdown', () => {
     expect(parts).to.equal(gross);
   });
 
+  it('mirrors a negative gross, including the half-cent case that used to drift', () => {
+    const positive = VatBreakdown.fromLines([line(24409132, 21)])[0];
+    const negative = VatBreakdown.fromLines([line(-24409132, 21)])[0];
+
+    expect(positive.base.cents).to.equal(20172836);
+    expect(negative.base.cents).to.equal(-20172836);
+    expect(negative.quota.cents).to.equal(-positive.quota.cents);
+    expect(negative.base.cents + negative.quota.cents).to.equal(negative.gross.cents);
+
+    const basket = VatBreakdown.fromLines([line(-1210, 21)])[0];
+    expect(basket.base.cents).to.equal(-1000);
+    expect(basket.quota.cents).to.equal(-210);
+    expect(basket.gross.cents).to.equal(-1210);
+  });
+
   it('groups several lines of one rate before rounding', () => {
     const rows = VatBreakdown.fromLines([
       line(50, 21),

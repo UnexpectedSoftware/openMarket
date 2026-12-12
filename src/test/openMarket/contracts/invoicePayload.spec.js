@@ -134,6 +134,41 @@ describe('invoice event payload v1', () => {
     expect(InvoiceIssued.schemaVersion).to.equal(1);
   });
 
+  it('reuses the issued contract for an R5 with negative cents', () => {
+    const invoice = sampleInvoice();
+    const corrective = Invoice.correct({
+      id: 'r5-1',
+      invoiceNumber: new InvoiceNumber({series: 'R2026', number: 1}),
+      issuedAt: '2026-10-16T10:00:00+02:00',
+      issueDate: '2026-10-16',
+      issuer: issuedFixture.issuer,
+      original: invoice,
+      lines: invoice.correctingLines()
+    });
+    const payload = issuedPayload(corrective);
+    const event = new InvoiceIssued(payload);
+    const again = hydrate('InvoiceIssued', JSON.parse(JSON.stringify(event)));
+
+    expect(payload.schemaVersion).to.equal(1);
+    expect(payload.type).to.equal('R5');
+    expect(payload.series).to.equal('R2026');
+    expect(payload.invoiceNumber).to.equal('R2026/000001');
+    expect(payload.orderId).to.equal(null);
+    expect(payload.currency).to.equal('EUR');
+    expect(payload.totalCents).to.equal(-invoice.total.cents);
+    expect(payload.lines.every(line => line.amountCents < 0)).to.equal(true);
+    expect(payload.vatBreakdown.every(row => row.baseCents + row.quotaCents === row.grossCents)).to.equal(true);
+    expect(payload.corrects).to.deep.equal({
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber.formatted,
+      issueDate: invoice.issueDate
+    });
+    expect(again.type).to.equal('R5');
+    expect(again.corrects).to.deep.equal(payload.corrects);
+    expect(again.totalCents).to.equal(payload.totalCents);
+    expectWholeCents(payload, 'r5');
+  });
+
   it('names every fixture key in the plugin document', () => {
     const docs = fs.readFileSync(path.join(__dirname, '../../../../docs/plugins.md'), 'utf8');
     const missing = [...keysOf(issuedFixture), ...keysOf(cancelledFixture)]

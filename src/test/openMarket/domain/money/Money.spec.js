@@ -12,6 +12,15 @@ describe('Money', () => {
     expect(amount.toEuros()).to.equal(6.48);
   });
 
+  it('mirrors a negative price or quantity away from zero', () => {
+    const price = Money.fromEuros('18.50');
+    const quantity = Quantity.fromDecimal('0.350');
+
+    expect(price.times(Quantity.ofMilli(-350)).cents).to.equal(-648);
+    expect(Money.ofCents(-1850).times(quantity).cents).to.equal(-648);
+    expect(Money.ofCents(-1850).times(Quantity.ofMilli(-350)).cents).to.equal(648);
+  });
+
   it('prices three units of 0.90 € as 2.70 €', () => {
     expect(Money.fromEuros('0.90').times(Quantity.fromDecimal(3)).cents).to.equal(270);
   });
