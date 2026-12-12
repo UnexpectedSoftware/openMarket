@@ -112,6 +112,35 @@ These keep properties consistent with the architecture tests and `AGENTS.md`.
 5. `.mocharc.cjs` sets `retries: 2`. A retry of a random property runs with a new seed and can hide a real counterexample. Property specs call `this.retries(0)`. The runner also logs the seed on every attempt (`fc.configureGlobal` in the rollout).
 6. Property files use the `*.property.spec.js` suffix so the current `npm test` glob picks them up. An `npm run test:property` script reads `FC_NUM_RUNS` for the deep nightly run.
 
+### Property tags
+
+Every property test is tagged by what it actually exercises: domain (domain behaviour, aggregates and use cases), storage (persistence and round trips), or pure-utility (date arithmetic, formatting, other pure helpers). A pure-utility property must have a one-line justification in the PR body explaining why randomized testing beats fixed boundary cases, or the PR is not merged.
+
+**Tagging mechanism.** Each property carries a comment on the line above its `it(`, with exactly one of three values:
+
+```js
+// property: domain
+it('keeps the order total equal to the sum of its lines', () => { /* … */ });
+
+// property: storage
+it('round-trips a saved aggregate through the repository', () => { /* … */ });
+
+// property: pure-utility
+it('keeps a custom window the same length and contiguous', () => { /* … */ });
+```
+
+| Tag | Use it when the property mainly exercises |
+| --- | --- |
+| `domain` | Domain behaviour, aggregates, value objects, and use cases, including model-based use-case sequences. |
+| `storage` | Persistence and round trips: a repository saves and loads an aggregate unchanged, migrations keep stored data valid. |
+| `pure-utility` | Pure helpers with no domain state: date arithmetic, report windows, formatting, parsing, other pure functions. |
+
+The tag goes on each `it(`, not on the `describeProperty` title, because one suite can mix kinds, and a title tag would change the test name that mocha prints and `--grep` matches. A comment needs no test-code change and is easy to find with `grep -n '// property:'`. Tag by what the property actually exercises, not by the folder it lives in. A model-based sequence that also writes to SQLite is `domain` when its claim is about use-case behaviour, and `storage` when its claim is about what was persisted.
+
+For a `pure-utility` property, the one-line justification goes in the pull request body, for example under "Architecture notes". Fixed boundary cases (clock changes, month and year ends, a leap day, the minimum and maximum span) are usually the better fit for pure date and formatting helpers, because those failures sit at known edges and the inputs are a small, enumerable space. A pure-utility property without that justification is not merged.
+
+Existing properties are not tagged yet. Tagging them is separate work.
+
 ## Example properties
 
 Status is what was actually run against the revision under review. Sketches use fast-check as `arb` and `fc`. They illustrate the oracle. The pull request that adds a property chooses the final test API. Each adopted property cites the rule it encodes.
