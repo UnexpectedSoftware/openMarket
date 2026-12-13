@@ -14,7 +14,7 @@ Review the diff (`git diff main...HEAD -- src/openMarket/user_interface`) or the
 Checks (OpenMarket-specific; condensed from Vercel's Web Interface Guidelines and ibelick's fixing-accessibility, adapted to React 15 + SCSS):
 
 **Layout** (see the `pos-layout` skill)
-- No horizontal overflow at 1024×700; dialogs inside the viewport; flex/grid children have `min-width: 0`.
+- No horizontal overflow at 1024×700; dialogs inside the viewport; flex/grid children have `min-width: 0`. The automated check is `expectSaneLayout` in `e2e/layout.js`.
 - Dialog widths use `clamp()`/tokens; small dialogs compact with right-aligned footer, primary last.
 - No dead `@media (max-width < 1024px)` rules added.
 

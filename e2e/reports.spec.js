@@ -1,5 +1,6 @@
 const {test, expect} = require('@playwright/test');
 const {assertDist, launchApp, closeApp, gotoScreen} = require('./launch');
+const {expectSaneLayout} = require('./layout');
 const {shopDay} = require('./seed');
 
 // 18 Nov 2026 23:04 Europe/Madrid. The 30-day chart lost its first column here.
@@ -175,15 +176,7 @@ async function subtitleChanged(window, previous) {
  * @param {import('@playwright/test').Page} window
  */
 async function expectFits(window) {
-  const overflow = await window.evaluate(() => {
-    const page = document.documentElement;
-    const pageOverflow = page.scrollWidth > page.clientWidth;
-    const bar = Array.from(document.querySelectorAll('body *')).some(node => {
-      const style = window.getComputedStyle(node);
-      const scrolls = style.overflowX === 'auto' || style.overflowX === 'scroll';
-      return scrolls && node.scrollWidth > node.clientWidth;
-    });
-    return pageOverflow || bar;
-  });
-  expect(overflow).toBe(false);
+  const size = window.viewportSize();
+  const label = size ? 'Informes ' + size.width + '×' + size.height : 'Informes';
+  await expectSaneLayout(window, label);
 }

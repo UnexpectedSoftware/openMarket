@@ -1,6 +1,7 @@
 const path = require('path');
 const {test, expect} = require('@playwright/test');
 const {root, assertDist, launchApp, closeApp, chooseMenu, scanBarcode} = require('./launch');
+const {expectSaneLayout} = require('./layout');
 
 const SHOP = {
   categories: ['Shop'],
@@ -42,10 +43,8 @@ test('keeps the Cobrar dialog inside the window at every size', async () => {
       await expect(dialog.getByRole('heading', {name: /Cobrar/})).toBeVisible();
       await expect(dialog.locator('.checkout-keypad')).toBeVisible();
       await expect(dialog.locator('.payment-notes .om-button').first()).toBeVisible();
+      await expectSaneLayout(window, 'Cobrar ' + size.width + '×' + size.height);
       const fit = await measurePayment(window);
-      expect(fit.pageOverflow).toBe(false);
-      expect(fit.horizontalScroll).toBe(false);
-      expect(fit.dialogOutside).toBe(false);
       expect(fit.clipped).toBe(false);
       expect(fit.overlap).toBe(false);
       expect(fit.smallTarget).toBe(false);
@@ -71,7 +70,6 @@ async function measurePayment(window) {
     const space9 = parseFloat(styles.getPropertyValue('--om-space-9'));
     const dialog = document.querySelector('.payment-dialog');
     const box = dialog.getBoundingClientRect();
-    const page = document.documentElement;
     const keypad = document.querySelector('.checkout-keypad').getBoundingClientRect();
     const quick = document.querySelector('.payment-notes').getBoundingClientRect();
     const targets = Array.from(dialog.querySelectorAll('.checkout-keypad .om-button, .payment-notes .om-button'));
@@ -80,15 +78,7 @@ async function measurePayment(window) {
     const inside = rect => rect.width > 0 && rect.height > 0
       && rect.left >= box.left - 1 && rect.top >= box.top - 1
       && rect.right <= box.right + 1 && rect.bottom <= box.bottom + 1;
-    const horizontalScroll = Array.from(dialog.querySelectorAll('*')).some(node => {
-      const style = getComputedStyle(node);
-      const scrolls = style.overflowX === 'auto' || style.overflowX === 'scroll';
-      return scrolls && node.scrollWidth > node.clientWidth + 1;
-    });
     return {
-      pageOverflow: page.scrollWidth > page.clientWidth + 1,
-      horizontalScroll,
-      dialogOutside: box.left < -1 || box.top < -1 || box.right > window.innerWidth + 1 || box.bottom > window.innerHeight + 1,
       clipped: !targets.every(node => inside(node.getBoundingClientRect())) || !inside(keypad) || !inside(quick),
       overlap: !separated,
       smallTarget: targets.some(node => {
