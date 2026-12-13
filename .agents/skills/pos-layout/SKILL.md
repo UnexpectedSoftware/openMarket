@@ -41,6 +41,5 @@ This is a desktop POS, not a website. "Responsive" means it works at every **win
 
 ## Check it
 
-- Playwright: `await window.setViewportSize({width: 1024, height: 700})` and `1366×768` (and `1920×1080` for stretch problems). Assert no overflow: `document.documentElement.scrollWidth <= document.documentElement.clientWidth`, and the dialog's `getBoundingClientRect()` sits inside the viewport.
+- Automated check: `expectSaneLayout(window, label)` in `e2e/layout.js`. It fails when the page overflows (`scrollingElement.scrollWidth > clientWidth + 1`), when an element with `overflow-x: auto|scroll` actually scrolls (unless it has `data-allow-scroll-x`), when a visible dialog sits outside the viewport, or when two visible controls overlap by more than 2 px. Controls under 44×44 px are a warning unless `STRICT_TOUCH=1`. `e2e/responsive.spec.js` runs it on every main screen at 1024×700, 1366×768 and 1920×1080.
 - Screenshot only the screens you touched, in the default theme plus one dark theme (Mostrador Noche); not the four-theme matrix.
-- #174 tracks turning these checks into a `test:visual` suite; reuse its helper once it exists.
