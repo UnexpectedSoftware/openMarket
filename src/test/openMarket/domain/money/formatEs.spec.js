@@ -14,6 +14,9 @@ describe('Spanish ticket formatting', () => {
     expect(formatEuroCents(1313)).to.equal(euros.format(13.13));
     expect(formatEuroCents(0)).to.equal(euros.format(0));
     expect(formatEuroCents(-50)).to.equal(euros.format(Money.ofCents(-50).toEuros()));
+    expect(formatEuroCents(-150)).to.equal('-1,50\u00a0€');
+    expect(formatEuroCents(-150)).to.not.include('--');
+    expect(formatEuroCents(-150)).to.not.include('NaN');
     expect(formatEuroCents(1.5)).to.equal(euros.format(0));
     expect(formatEuroCents(null)).to.equal(euros.format(0));
   });

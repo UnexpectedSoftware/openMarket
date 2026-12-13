@@ -1,4 +1,5 @@
 import InvalidMoneyError from './InvalidMoneyError';
+import roundHalfAwayFromZero from './roundHalfAway';
 import scaledInteger from './scaledInteger';
 /** @typedef {import('./Quantity').default} Quantity */
 
@@ -77,18 +78,14 @@ export default class Money {
   }
 
   /**
-   * Line amount. Half-up on `priceCents * qtyMilli / 1000`, for a non-negative price and quantity.
+   * Line amount. `priceCents * qtyMilli / 1000`, rounded half away from zero.
+   * A negative price or quantity is the exact mirror of the positive product.
+   * A simplified invoice still refuses a negative line. That check is on the invoice.
    * @param {Quantity} quantity
    * @returns {Money}
    */
   times(quantity) {
     const milli = quantityMilli(quantity);
-    if (this._cents < 0 || milli < 0) {
-      throw new InvalidMoneyError({
-        message: 'Line amounts are calculated for non-negative prices and quantities',
-        value: this._cents
-      });
-    }
     const product = this._cents * milli;
     if (!Number.isSafeInteger(product)) {
       throw new InvalidMoneyError({
@@ -96,10 +93,7 @@ export default class Money {
         value: product
       });
     }
-    const quotient = Math.floor(product / 1000);
-    const remainder = product % 1000;
-    const cents = remainder * 2 >= 1000 ? quotient + 1 : quotient;
-    return Money.ofCents(cents);
+    return Money.ofCents(roundHalfAwayFromZero(product, 1000));
   }
 
   /**

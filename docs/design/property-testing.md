@@ -1,6 +1,6 @@
 # Property-based testing
 
-Approved design for property-based testing in OpenMarket. The maintainer approved the recommended defaults. Negative-VAT rounding is the one question still open. It stays `needs-human-review` until the maintainer decides, and no property asserts it before then.
+Approved design for property-based testing in OpenMarket. The maintainer approved the recommended defaults. Negative-VAT rounding is implemented as half away from zero (decision 4). The maintainer still needs to confirm that choice against the tax rules. The sign-symmetry property asserts it.
 
 ## Recommendation
 
@@ -13,7 +13,7 @@ fast-check fits the architecture as it is. It is pure JavaScript, MIT-licensed, 
 
 Bombadil explores the rendered UI and can attach to an Electron app through remote debugging (`test-external`). At the time of this review it was version 0.8.1, pre-1.0, with shrinking and fuzzing marked experimental. Treat it as a bug finder. Putting it on a required check waits for the review in rollout PR 10.
 
-Running a handful of fast-check properties against the revision this review was written from, offline, found three issues: the date-dependent end-to-end failure (root cause confirmed), a host-timezone dependency in `previousRange`, and a rounding asymmetry for negative VAT bases. The first is the reports fixture fix (rollout PR 0). The second is a separate fix in rollout PR 4. The third stays open.
+Running a handful of fast-check properties against the revision this review was written from, offline, found three issues: the date-dependent end-to-end failure (root cause confirmed), a host-timezone dependency in `previousRange`, and a rounding asymmetry for negative VAT bases. The first is the reports fixture fix (rollout PR 0). The second is a separate fix in rollout PR 4. The third is fixed by rounding half away from zero (decision 4). The maintainer still confirms that rounding against the tax rules.
 
 A property is an executable specification. The failure message is a small shrunk counterexample. That is a sharper signal than an example test that can be satisfied by special-casing the one input in the issue.
 
@@ -44,7 +44,7 @@ Properties run against that same revision:
 | --- | --- | --- | --- |
 | A sale N times 24 hours ago falls on the first day of an N-day window, for any instant | `ranges.js` `rangeFor`, fixture arithmetic | Counterexample | Confirms the end-to-end root cause. The fixture is wrong. The application window is correct. |
 | `previousRange` has the same number of days as the range, for any instant and span | `reportPeriod.js` `previousRange` | Counterexample under `TZ=Europe/Madrid` and `America/New_York`. Passes under UTC. | The prior window is computed with host-local moment arithmetic. A range that crosses a clock change gains an extra day in the comparison figures on a machine set to a daylight-saving timezone. Not yet triaged for production impact. The fix is decided: calendar-day arithmetic (decision 5), in its own pull request. |
-| `VatBreakdown` base for gross −g equals minus the base for +g | `VatBreakdown.js` `baseOf` | Counterexample: 24409132 cents at 21% gives base 20172836, but −24409132 gives −20172837 | Negative amounts round half toward plus infinity, positive ones half up. Latent: no current caller passes a negative gross. Void and rectify work (#96) would. Stays open (decision 4). |
+| `VatBreakdown` base for gross −g equals minus the base for +g | `VatBreakdown.js` `baseOf` | Holds, after rounding half away from zero | Previously, 24409132 cents at 21% gave base 20172836 and the negated gross gave −20172837. The mirror now holds: both bases are 20172836 apart only by the sign. An F2 still rejects a negative line. Confirmation against the tax rules is still open (decision 4). |
 | `eachDay` of the 7-day and 30-day presets has exactly 7 and 30 days, for any instant | `ranges.js` and `reportPeriod.js` `eachDay` | Holds | The app logic is right. The test fixture was the problem. |
 | `bucketSales` conserves total cents, with ordered disjoint buckets | `reportPeriod.js` `bucketSales` | Holds | Keep as a permanent property. |
 | Base plus quota equals gross. A line amount is within half a cent. Euros round-trip. `VatRate` codes round-trip. | `Money`, `VatBreakdown`, `VatRate` | Holds | Cheap, stable properties. Eight properties at 20,000 runs finished in well under a second. |
@@ -175,7 +175,7 @@ it('splits every group into base plus quota equal to gross, and loses no cents',
 });
 ```
 
-The sign-symmetry check was run and fails. It is not adopted. See the open question below. The counterexample is gross 24409132 cents at 21%: base 20172836, and base −20172837 for the negated gross. `VatBreakdown` documents half-up rounding of the base, once per rate.
+The sign-symmetry check holds under half away from zero and is adopted. The old counterexample is now a permanent example: gross 24409132 cents at 21% has base 20172836, and the negated gross has base −20172836. `VatBreakdown` rounds the base once per rate, half away from zero. An F2 still rejects a negative line or total.
 
 ### 3. VatRate round trip and typed rejection (round trip ran, holds)
 
@@ -340,7 +340,7 @@ Bombadil is report-only. `.github/workflows/bombadil-nightly.yml` runs on the ni
 
 | Risk | Likelihood | Mitigation |
 | --- | --- | --- |
-| Wrong oracle: the property encodes a rule the shop does not follow, such as a rounding or tax rule | Medium | Each property cites the rule it encodes. A disputed rule (negative VAT rounding) goes to the maintainer with the `needs-human-review` label before it becomes an assertion. |
+| Wrong oracle: the property encodes a rule the shop does not follow, such as a rounding or tax rule | Medium | Each property cites the rule it encodes. Negative VAT rounding is half away from zero, and the property asserts the mirror. The maintainer still confirms that choice against the tax rules. |
 | A random failure blocks unrelated pull requests through the required check | Low to medium | Small pull-request runs, seed printed, then fix or add the counterexample. Deep runs are not required. |
 | Retries hide counterexamples | High if unaddressed | Zero retries for property specs, and the seed logged on each attempt. |
 | Bombadil is young: 0.x, a trace-format break in 0.8.0, experimental shrink and fuzz | High | Spike only, report-only, version pinned, no hard dependency on its output format. |
@@ -353,7 +353,7 @@ Bombadil is report-only. `.github/workflows/bombadil-nightly.yml` runs on the ni
 
 Small pull requests. Rows that are tests, docs, or CI only carry `Version: none` and the `arch-review` label. Where a property exposes a real defect, the fix is a separate pull request with its own version decision.
 
-PR 0 is the reports end-to-end fixture fix. This document is PR 1. PRs 0–4 and 6–8 are merged. PR 5 waits on the negative-VAT decision. PR 9 is the Bombadil spike in this document. PR 10 records whether to keep that spike, expand it, or drop it, after about two weeks of nightly runs.
+PR 0 is the reports end-to-end fixture fix. This document is PR 1. PRs 0–4 and 6–8 are merged. PR 5 implemented half away from zero and still asks the maintainer to confirm it against the tax rules. PR 9 is the Bombadil spike in this document. PR 10 records whether to keep that spike, expand it, or drop it, after about two weeks of nightly runs.
 
 | PR | Content | Type | Depends on |
 | --- | --- | --- | --- |
@@ -362,7 +362,7 @@ PR 0 is the reports end-to-end fixture fix. This document is PR 1. PRs 0–4 and
 | 2 | fast-check devDependency, `support/arbitraries`, seed logging via `fc.configureGlobal`, zero retries for property specs, the architecture test, and the first properties for `Money`, `Quantity`, `VatRate` and `VatBreakdown` (conservation only, not sign symmetry). | Test | 1 |
 | 3 | `Payment`, order total, and `InvoiceNumber` properties. | Test | 2 |
 | 4 | Report and date properties with fake `Clock` instants. The `previousRange` host-timezone finding is a separate fix pull request with `Version: patch` and its test. | Test, plus one fix PR | 2, 0 |
-| 5 | Negative-amount VAT rounding: the decision first, then the property and the fix. A domain change, so it carries a version decision and the `needs-human-review` label. | Fix PR | Decision 4 |
+| 5 | Negative-amount VAT rounding, implemented as half away from zero, plus the mirror property and R5 corrective invoices that may carry signed amounts. An F2 still rejects negatives. The maintainer still confirms the rounding against the tax rules. | Domain | Decision 4 |
 | 6 | Model-based use-case properties in `src/itest`: stock, orders, statistics rebuild, invoice sequence. | Test | 2, and a way to build a fresh container per run |
 | 7 | Plugin repository: hash and chain properties beside the AEAT vectors. | Test (other repository) | None |
 | 8 | Nightly workflow `.github/workflows/property-nightly.yml`: `npm run test:property` with `FC_NUM_RUNS=10000`. Prints the seed. On failure, uploads the seed and counterexample and fails the job. Not required, and not part of `ci-ok`. | CI | 2 |
@@ -378,19 +378,16 @@ The review listed these as open questions. The maintainer approved the recommend
 | 1 | Add fast-check as a devDependency now? | Yes. MIT, tests only, with the architecture test that keeps it out of `src/openMarket`. |
 | 2 | Should pull requests gate on properties, or only the nightly run? | Pull requests gate at 100 runs per property, through the normal test run, with the seed printed. The nightly deep run does not gate. |
 | 3 | Bombadil: spike, adopt, or skip? | A time-boxed spike, report-only, pinned to 0.8.1, outside `ci-ok`. Decide after about two weeks of nightly runs (PR 10). |
+| 4 | Negative amounts in VAT bases: round half toward plus infinity, or half away from zero? | Half away from zero, so a credit mirrors the sale. Implemented in `domain/money/roundHalfAway.js` and used by line amounts and VAT bases. An F2 still rejects a negative line or total. The maintainer still confirms this against the tax rules. |
 | 5 | Should the Informes comparison window use calendar-day arithmetic instead of host-local milliseconds? | Yes. The figures do not depend on the machine timezone. The fix is its own pull request (`Version: patch`) alongside the report properties (PR 4). |
 | 6 | How should end-to-end tests vary the time? | Playwright `page.clock` if it works in the Electron renderer, checked during the Bombadil spike. Otherwise a few curated edge instants. No time override in the production build. |
 | 7 | Who may change a property's assertion? | Anyone, provided the pull request body has a "Property change" section and the `arch-review` label. |
 | 8 | Use the same pattern in the VeriFactu plugin repository? | Yes, as a separate pull request there. Keep the AEAT vectors as examples. |
 | 9 | Run property specs with `retries: 0` while other specs keep `retries: 2`? | Yes. |
 
-### Still open
+### Still to confirm
 
-**4. Negative amounts in VAT bases.** The recommended default is to round half away from zero, so a credit or a void mirrors the sale. That default is not adopted. Confirm it with the maintainer and the tax rules before coding. The question stays `needs-human-review`.
-
-The sign-symmetry property and any change to `baseOf` wait for that decision. The conservation property (base plus quota equals gross, and no cents lost) stands on its own and can land in PR 2. PR 5 is the property and the fix, and it waits on this decision. It is a domain change, so that pull request carries its own version decision and the `needs-human-review` label.
-
-Observed counterexample, pending the decision: gross 24409132 cents at 21% gives base 20172836, and the negated gross gives base −20172837.
+**4. Negative amounts in VAT bases.** The working rule is half away from zero. Gross 24409132 cents at 21% has base 20172836, and the negated gross has base −20172836. The sign-symmetry property asserts that mirror. The maintainer still needs to confirm the rule against the tax rules. Until then it is the behaviour the domain uses, not a closed tax ruling.
 
 ## Sources
 

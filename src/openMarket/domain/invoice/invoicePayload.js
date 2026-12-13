@@ -43,9 +43,7 @@ export function issuedPayload(invoice) {
     vatBreakdown: breakdown,
     totalCents: invoice.total.cents,
     vatTotalCents: breakdown.reduce((sum, row) => sum + row.quotaCents, 0),
-    corrects: invoice.correctsInvoiceId
-      ? {invoiceId: invoice.correctsInvoiceId, invoiceNumber: null, issueDate: null}
-      : null
+    corrects: correctsOf(invoice)
   };
 }
 
@@ -77,6 +75,22 @@ export function cancelledPayload(invoice, {reason = null, cancelledAt} = {}) {
  * @param {Invoice} invoice
  * @returns {object | null}
  */
+/**
+ * @param {Invoice} invoice
+ * @returns {{invoiceId: string, invoiceNumber: string, issueDate: string} | null}
+ */
+function correctsOf(invoice) {
+  const corrects = invoice.corrects;
+  if (!corrects) {
+    return null;
+  }
+  return {
+    invoiceId: corrects.invoiceId,
+    invoiceNumber: corrects.invoiceNumber,
+    issueDate: corrects.issueDate
+  };
+}
+
 function issuerOf(invoice) {
   const issuer = invoice.issuer;
   if (!issuer) {

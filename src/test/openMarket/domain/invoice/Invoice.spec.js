@@ -6,6 +6,8 @@ import InvalidInvoiceError from '../../../../openMarket/domain/invoice/InvalidIn
 import InvoiceAlreadyCancelledError from '../../../../openMarket/domain/invoice/InvoiceAlreadyCancelledError';
 import ErrorCode from '../../../../openMarket/domain/error/ErrorCode';
 import Order from '../../../../openMarket/domain/order/Order';
+import InvoiceType from '../../../../openMarket/domain/invoice/InvoiceType';
+import Money from '../../../../openMarket/domain/money/Money';
 
 const issuedAt = '2026-10-14T12:00:00.000Z';
 const orderDate = '14/10/2026 12:00:00';
@@ -158,6 +160,104 @@ describe('Invoice', () => {
     expect(invoice.issuedAt).to.equal(issuedAt);
     expect(invoice.total.cents).to.equal(200);
     expect(invoice.lines).to.deep.equal(lines);
+  });
+
+  it('rejects a stored invoice that cannot be kept', () => {
+    const base = {
+      id: 'invoice-1',
+      invoiceNumber: number(),
+      issuedAt,
+      lines: [{barcode: '1', name: 'Milk', price: 1, quantity: 1, amount: 1}],
+      orderId: 'order-1',
+      status: InvoiceStatus.ISSUED,
+      total: 1
+    };
+    expect(() => Invoice.restore({...base, id: ' '})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, invoiceNumber: null})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, issuedAt: ''})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, status: 'DRAFT'})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, status: InvoiceStatus.CANCELLED, cancelledAt: ' '})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, cancelledAt: issuedAt})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, lines: null})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, lines: [{barcode: '1', name: 'Milk'}]})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, lines: [{barcode: '1', name: 'Milk', amount: 'nope'}]})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, type: 'F1'})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({...base, corrects: {invoiceId: 'x', invoiceNumber: 'A/000001', issueDate: '2026-10-14'}})).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({
+      ...base,
+      type: InvoiceType.R5,
+      orderId: null,
+      lines: [{barcode: '1', name: 'Milk', price: 1, quantity: 1, amount: -1, kind: 'I'}],
+      total: -1,
+      corrects: {invoiceId: ' ', invoiceNumber: 'A/000001', issueDate: '2026-10-14'}
+    })).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.restore({
+      ...base,
+      total: Money.ofCents(-1)
+    })).to.throw(InvalidInvoiceError);
+    expect(() => Invoice.correct({
+      id: 'credit-1',
+      invoiceNumber: new InvoiceNumber({series: 'R2026', number: 1}),
+      issuedAt,
+      original: null,
+      lines: []
+    })).to.throw(InvalidInvoiceError);
+  });
+
+  it('rejects a negative line on a simplified invoice', () => {
+    const order = Order.restore({
+      id: 'order-1',
+      lines: [{barcode: '1', name: 'Milk', price: 2, quantity: 1, amount: Money.ofCents(-200)}],
+      date: orderDate
+    });
+
+    expect(() => issue(order)).to.throw(InvalidInvoiceError);
+    try {
+      issue(order);
+    } catch (error) {
+      expect(error.code).to.equal(ErrorCode.INVOICE_INVALID);
+      expect(error.context.field).to.equal('amount');
+    }
+  });
+
+  it('issues an R5 that reverses the simplified invoice and leaves it unchanged', () => {
+    const invoice = issue(placed([{barcode: '1', name: 'Milk', price: 1.21, quantity: 1}]));
+    const before = invoice.total.cents;
+
+    const corrective = Invoice.correct({
+      id: 'credit-1',
+      invoiceNumber: new InvoiceNumber({series: 'R2026', number: 1}),
+      issuedAt,
+      issueDate: '2026-10-14',
+      original: invoice,
+      lines: invoice.correctingLines(),
+      reason: ' Devolución '
+    });
+
+    expect(invoice.total.cents).to.equal(before);
+    expect(invoice.type).to.equal(InvoiceType.F2);
+    expect(invoice.corrects).to.equal(null);
+    expect(corrective.type).to.equal(InvoiceType.R5);
+    expect(corrective.orderId).to.equal(null);
+    expect(corrective.reason).to.equal('Devolución');
+    expect(corrective.corrects).to.deep.equal({
+      invoiceId: 'invoice-1',
+      invoiceNumber: 'A/000001',
+      issueDate: '2026-10-14'
+    });
+    expect(corrective.lines[0].kind).to.equal('I');
+    expect(corrective.lines[0].amount.cents).to.equal(-121);
+    expect(corrective.total.cents).to.equal(-121);
+    expect(corrective.breakdown[0].base.cents).to.equal(-100);
+    expect(corrective.breakdown[0].quota.cents).to.equal(-21);
+    expect(invoice.total.cents + corrective.total.cents).to.equal(0);
+    expect(() => Invoice.correct({
+      id: 'credit-2',
+      invoiceNumber: new InvoiceNumber({series: 'R2026', number: 2}),
+      issuedAt,
+      original: corrective,
+      lines: corrective.correctingLines()
+    })).to.throw(InvalidInvoiceError);
   });
 
   it('rejects a second cancellation and leaves the first time in place', () => {

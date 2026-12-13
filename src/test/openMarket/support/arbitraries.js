@@ -17,8 +17,8 @@ import FrozenClock from './FrozenClock';
  *
  * Amounts stay inside ±10^12 minor units. Sums of a few of them are safe
  * integers, and the euro / unit display of a single amount parses back.
- * Order lines stay non-negative and sellable. Negative VAT bases are not
- * generated: that rounding rule is still open.
+ * Order lines stay non-negative and sellable. Signed VAT lines are a
+ * separate generator, {@link signedVatLines}.
  * A report date is read from {@link shopDay}: a Clock frozen at a generated
  * instant, then that instant's calendar date. A span steps by calendar days.
  */
@@ -120,14 +120,25 @@ export function vatRate() {
 }
 
 /**
- * VAT-included lines. Amounts are non-negative: negative bases round
- * differently and that rule is not decided yet.
+ * VAT-included sale lines. Amounts are non-negative, which is what an F2 can store.
  * @param {{maxLength?: number, maxCents?: number}} [bounds]
  * @returns {fc.Arbitrary<Array<{amount: Money, vatRate: VatRate}>>}
  */
 export function vatLines({maxLength = 30, maxCents = MINOR_LIMIT} = {}) {
   return fc.array(fc.record({
     amount: nonNegativeMoney({max: maxCents}),
+    vatRate: vatRate()
+  }), {minLength: 0, maxLength});
+}
+
+/**
+ * VAT-included lines whose amounts may be negative, for a corrective breakdown.
+ * @param {{maxLength?: number, maxCents?: number}} [bounds]
+ * @returns {fc.Arbitrary<Array<{amount: Money, vatRate: VatRate}>>}
+ */
+export function signedVatLines({maxLength = 30, maxCents = MINOR_LIMIT} = {}) {
+  return fc.array(fc.record({
+    amount: money({min: -maxCents, max: maxCents}),
     vatRate: vatRate()
   }), {minLength: 0, maxLength});
 }

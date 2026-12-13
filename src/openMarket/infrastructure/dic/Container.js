@@ -24,6 +24,7 @@ import EnableProduct from "../../application/service/product/EnableProduct";
 import FindProduct from "../../application/service/product/FindProduct";
 import CreateOrder from "../../application/service/order/CreateOrder";
 import CancelInvoice from "../../application/service/invoice/CancelInvoice";
+import IssueCorrectiveInvoice from "../../application/service/invoice/IssueCorrectiveInvoice";
 import PeekNextInvoiceNumber from "../../application/service/invoice/PeekNextInvoiceNumber";
 import ListAllOrders from "../../application/service/order/ListAllOrders";
 import OrdersStatistics from "../../application/service/order/OrdersStatistics";
@@ -583,6 +584,19 @@ class Container {
       domainEventBus: this.getInstance({key: 'domainEventBus'}),
       transaction: this.getInstance({key: 'transaction'}),
       domainEventDispatcher: this.getInstance({key: 'domainEventDispatcher'})
+    });
+  }
+
+  _issueCorrectiveInvoice() {
+    return new IssueCorrectiveInvoice({
+      invoiceRepository: this.getInstance({key: 'invoiceRepository'}),
+      invoiceSequence: this.getInstance({key: 'invoiceSequence'}),
+      identity: this.getInstance({key: 'randomUUIDIdentity'}),
+      clock: this.getInstance({key: 'clock'}),
+      domainEventBus: this.getInstance({key: 'domainEventBus'}),
+      transaction: this.getInstance({key: 'transaction'}),
+      domainEventDispatcher: this.getInstance({key: 'domainEventDispatcher'}),
+      shopProfileRepository: this.getInstance({key: 'shopProfileRepository'})
     });
   }
 

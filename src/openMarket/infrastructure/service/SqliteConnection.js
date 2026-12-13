@@ -121,6 +121,9 @@ CREATE TABLE IF NOT EXISTS invoice (
   type TEXT NOT NULL DEFAULT 'F2',
   issuer_json TEXT,
   corrects_invoice_id TEXT,
+  corrects_invoice_number TEXT,
+  corrects_issue_date TEXT,
+  correction_reason TEXT,
   UNIQUE (series, number)
 );
 CREATE TABLE IF NOT EXISTS setting (
@@ -320,6 +323,16 @@ function migrateIssuer(database) {
   );
 }
 
+/**
+ * Keeps the simplified invoice an R5 names, and the reason, on the invoice row.
+ * @param {{prepare: Function, exec: Function}} database
+ */
+function migrateCorrectiveSnapshot(database) {
+  ensureColumn(database, 'invoice', 'corrects_invoice_number', 'TEXT');
+  ensureColumn(database, 'invoice', 'corrects_issue_date', 'TEXT');
+  ensureColumn(database, 'invoice', 'correction_reason', 'TEXT');
+}
+
 function tableColumns(database, table) {
   return database.prepare(`PRAGMA table_info(${table})`).all();
 }
@@ -385,7 +398,7 @@ function ensureColumn(database, table, column, definition) {
  */
 const INVOICE_GUARD_SQL = `
 CREATE TRIGGER IF NOT EXISTS invoice_forbid_rewrite
-BEFORE UPDATE OF series, number, invoice_number, issued_at, issue_date, type, issuer_json, corrects_invoice_id, total, total_cents ON invoice
+BEFORE UPDATE OF series, number, invoice_number, issued_at, issue_date, type, issuer_json, corrects_invoice_id, corrects_invoice_number, corrects_issue_date, correction_reason, total, total_cents ON invoice
 BEGIN
   SELECT RAISE(ABORT, 'An issued invoice cannot change its number, date, or total');
 END;
@@ -576,6 +589,7 @@ export default class SqliteConnection {
     migrateMoneyCents(this._database);
     migrateVatRates(this._database);
     migrateIssuer(this._database);
+    migrateCorrectiveSnapshot(this._database);
     migrateOrderLineKind(this._database);
     migrateOrderPayment(this._database);
     ensureUniqueInvoiceOrder(this._database);

@@ -117,7 +117,7 @@ Amounts are integer cents. A missing value is null. Adding a field stays on vers
 | --- | --- | --- | --- |
 | `schemaVersion` | number | Contract version, `1` | 1 |
 | `invoiceId` | string | Invoice id. Also the `aggregate_id` | 1 |
-| `type` | string | `F2` now. `R5` is reserved for a corrective | 1 |
+| `type` | string | `F2` simplified invoice. `R5` corrective of a simplified invoice | 1 |
 | `series` | string | Series, such as `2026` | 1 |
 | `number` | number | Integer within the series | 1 |
 | `invoiceNumber` | string | Formatted number, such as `2026/000042` | 1 |
@@ -142,20 +142,22 @@ Amounts are integer cents. A missing value is null. Adding a field stays on vers
 | `unitPriceCents` | number | VAT-included unit price in cents | 1 |
 | `quantityMilli` | number | Quantity in milli-units. `1000` is one unit | 1 |
 | `weighted` | boolean | The line was sold by weight. `1000` milli is one kilogram | 1 |
-| `amountCents` | number | VAT-included line amount in cents | 1 |
+| `amountCents` | number | VAT-included line amount in cents. Negative on an R5 difference line | 1 |
 | `vat` | object | Line rate | 1 |
 | `kind` | string | `S1`, `E`, or `N` | 1 |
 | `percent` | number | Rate percent. `0` for exempt and not subject | 1 |
 | `cause` | string or null | Exemption or not-subject cause | 1 |
 | `vatBreakdown` | array | One row per rate. Issued payload only | 1 |
-| `baseCents` | number | Taxable base in cents | 1 |
-| `quotaCents` | number | VAT quota in cents | 1 |
-| `grossCents` | number | VAT-included amount in cents | 1 |
-| `totalCents` | number | Invoice total in cents | 1 |
+| `baseCents` | number | Taxable base in cents. Negative when the gross is negative | 1 |
+| `quotaCents` | number | VAT quota in cents. Negative when the gross is negative | 1 |
+| `grossCents` | number | VAT-included amount in cents. Negative on an R5 difference | 1 |
+| `totalCents` | number | Invoice total in cents. Negative when an R5 credits the sale | 1 |
 | `vatTotalCents` | number | Sum of `quotaCents`. Issued payload only | 1 |
-| `corrects` | object or null | Null for `F2`. Reserved for `R5` | 1 |
+| `corrects` | object or null | Null for `F2`. For `R5`, `{invoiceId, invoiceNumber, issueDate}` of the simplified invoice | 1 |
 | `cancelledAt` | string | Cancellation time with a numeric offset. Cancelled payload only | 1 |
 | `reason` | string or null | Cancellation reason. Cancelled payload only | 1 |
+
+An R5 reuses this payload. `type` is `R5`, `orderId` is null, `corrects` names the simplified invoice, and the cent fields may be negative. A full reversal makes each rate's base, quota, and gross the negation of the original.
 
 A stored row with no `schemaVersion` is version 0. Hydrate does not upcast it. A durable subscriber registered after version 1 shipped does not receive those rows.
 

@@ -14,8 +14,7 @@ import FrozenClock from '../../support/FrozenClock';
  * Line order does not change that sum. Order has no remove: leaving a line out
  * means a new draft built through addLine and addFreeLine from the lines that remain.
  * VAT is grouped once per rate from those non-negative line amounts.
- * Negative bases are not generated. That rounding rule is still open
- * (docs/design/property-testing.md, decision 4).
+ * A sale stays non-negative. Signed VAT is covered by the corrective properties.
  */
 
 const noon = new FrozenClock('2026-06-15T10:00:00.000Z');
