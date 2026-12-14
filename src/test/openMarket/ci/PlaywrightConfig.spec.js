@@ -45,6 +45,14 @@ describe('Playwright config', () => {
     expect(config.expect.timeout).to.equal(10000);
   });
 
+  it('stores visual baselines next to the spec and diffs in test-results', () => {
+    const config = loadConfig(undefined);
+    expect(config.outputDir).to.equal('test-results');
+    expect(config.snapshotPathTemplate).to.equal(
+      '{testDir}/{testFileName}-snapshots/{arg}-linux{ext}'
+    );
+  });
+
   it('writes the list, html, and json reports', () => {
     expect(loadConfig(undefined).reporter).to.deep.equal([
       ['list'],

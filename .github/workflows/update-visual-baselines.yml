@@ -1,0 +1,68 @@
+name: Update visual baselines
+
+# Regenerates e2e/visual.spec.js-snapshots on a chosen branch and commits the
+# PNGs back. The job uses the same Ubuntu xvfb setup as the CI UI job.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch that receives the updated PNG baselines
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: visual-baselines-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - name: Install Electron libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libasound2t64 libgbm1 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libxfixes3 libcups2
+      - name: Build
+        run: npm run build
+      - name: Update snapshots
+        run: xvfb-run -a npx playwright test e2e/visual.spec.js --update-snapshots --reporter=line
+      - name: Commit baselines
+        run: |
+          set -euo pipefail
+          if ! git symbolic-ref -q HEAD >/dev/null; then
+            echo "Checkout is detached. Pass a branch name."
+            exit 1
+          fi
+          git add -- e2e/visual.spec.js-snapshots
+          if git diff --cached --quiet; then
+            echo "Baselines already match this branch."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update visual baselines"
+          branch=$(git rev-parse --abbrev-ref HEAD)
+          git push origin "HEAD:${branch}"
+          {
+            echo "### Updated baselines"
+            echo
+            git diff-tree --no-commit-id --name-only -r HEAD
+          } >> "$GITHUB_STEP_SUMMARY"
