@@ -7,6 +7,9 @@ module.exports = defineConfig({
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
   expect: {timeout: 10000},
+  // Visual diffs stay in the CI failure artifact. Baselines are Linux-only.
+  outputDir: 'test-results',
+  snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-linux{ext}',
   use: {
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'

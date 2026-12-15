@@ -63,6 +63,7 @@ jobs:
         run: xvfb-run -a npm run test:ui
       - name: Flaky budget
         run: node .github/scripts/flaky-budget.js test-results/results.json
+      # test-results includes toHaveScreenshot actual, expected, and diff images.
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4

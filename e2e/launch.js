@@ -31,16 +31,17 @@ function prepareUserData(existing) {
   return {userData, created: true};
 }
 
-function launchElectron(userData, env) {
+function launchElectron(userData, env, switches) {
   return electron.launch({
     env: Object.assign({}, process.env, env || {}),
     executablePath: electronPath,
     args: [
       '--no-sandbox',
-      '--disable-gpu',
+      '--disable-gpu'
+    ].concat(switches || [], [
       `--user-data-dir=${userData}`,
       path.join(root, 'dist/main.js')
-    ]
+    ])
   });
 }
 
@@ -53,14 +54,14 @@ async function discardFailedLaunch(app, prepared) {
   }
 }
 
-async function launchApp({userData: existing, env, shop} = {}) {
+async function launchApp({userData: existing, env, shop, switches} = {}) {
   const prepared = prepareUserData(existing);
   let app;
   try {
     if (shop) {
       await seedShop(prepared.userData, shop);
     }
-    app = await launchElectron(prepared.userData, env);
+    app = await launchElectron(prepared.userData, env, switches);
     const window = await app.firstWindow();
     return {app, window, userData: prepared.userData};
   } catch (error) {
