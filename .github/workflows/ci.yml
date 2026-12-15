@@ -116,14 +116,71 @@ jobs:
           HEAD=$(node -p "require('./package.json').version")
           node .github/scripts/version-decision.js "$BASE" "$HEAD"
 
-  # Linux x64 is what the production shop runs. Pull requests package only this
-  # leg, and ci-ok depends on it. A matrix job has one result, so Windows and
-  # macOS are a separate matrix: a cancelled or failed runner there cannot turn
-  # ci-ok red. publish still requires every platform package to succeed.
+  # True only on a master push whose package.json version changed and whose
+  # tag v<version> is not on the remote yet. publish and the master package
+  # jobs run only then. A pull request still packages Linux below.
+  release-needed:
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.decide.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          BEFORE=""
+          HEAD=""
+          TAG_EXISTS=no
+          if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/master" ]; then
+            HEAD=$(node .github/scripts/release-needed.js --read-version < package.json)
+            ZERO="0000000000000000000000000000000000000000"
+            if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "$ZERO" ]; then
+              if ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+                git fetch --no-tags origin "$PUSH_BEFORE" || true
+              fi
+              if git cat-file -e "${PUSH_BEFORE}:package.json" 2>/dev/null; then
+                if ! BEFORE=$(git show "${PUSH_BEFORE}:package.json" | node .github/scripts/release-needed.js --read-version); then
+                  echo "Could not read the version at ${PUSH_BEFORE}; not publishing" >&2
+                  BEFORE=""
+                fi
+              else
+                echo "No package.json at ${PUSH_BEFORE}; not publishing" >&2
+              fi
+            else
+              echo "No previous commit; not publishing" >&2
+            fi
+            TAG="v${HEAD}"
+            set +e
+            git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null
+            status=$?
+            set -e
+            TAG_EXISTS=$(node .github/scripts/release-needed.js --tag-status "$status")
+          fi
+          node .github/scripts/release-needed.js "$EVENT" "$REF" "$BEFORE" "$HEAD" "$TAG_EXISTS" >> "$GITHUB_OUTPUT"
+
+  # Linux x64 is what the production shop runs. Pull requests package this leg
+  # and smoke-launch it, and ci-ok depends on that. A master push packages it
+  # only when release-needed is true. Tag builds still package it. !cancelled()
+  # keeps a release-needed failure from skipping the pull-request package:
+  # success() would. Windows and macOS are a separate matrix so a cancelled or
+  # failed runner there cannot turn ci-ok red.
   package-linux:
     name: package (linux)
-    needs: [changes, test-and-build]
-    if: success() && needs.changes.outputs.code == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
+    needs: [changes, test-and-build, release-needed]
+    if: >-
+      !cancelled() &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.code == 'true' &&
+      needs.test-and-build.result == 'success' &&
+      (github.event_name == 'pull_request' ||
+       startsWith(github.ref, 'refs/tags/') ||
+       (github.ref == 'refs/heads/master' && needs.release-needed.result == 'success' && needs.release-needed.outputs.needed == 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -163,12 +220,20 @@ jobs:
             release/*.AppImage
             release/*.deb
 
-  # Windows and macOS. Not on pull requests. Master pushes and tag builds still
-  # package both. This job does not gate ci-ok.
+  # Windows and macOS. Not on pull requests. A master push packages both only
+  # when release-needed is true. Tag builds still package both. This job does
+  # not gate ci-ok.
   package:
     name: package (${{ matrix.artifact }})
-    needs: [changes, test-and-build]
-    if: success() && needs.changes.outputs.code == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
+    needs: [changes, test-and-build, release-needed]
+    if: >-
+      !cancelled() &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.code == 'true' &&
+      needs.test-and-build.result == 'success' &&
+      github.event_name != 'pull_request' &&
+      (startsWith(github.ref, 'refs/tags/') ||
+       (github.ref == 'refs/heads/master' && needs.release-needed.result == 'success' && needs.release-needed.outputs.needed == 'true'))
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -263,11 +328,17 @@ jobs:
             case "$r" in success|skipped) ;; *) echo "A required job ended as $r"; exit 1;; esac
           done
 
-  # Release gate. Runs on a master push only after Linux, Windows and macOS
-  # have all succeeded. A skipped or failed platform does not publish.
+  # Release gate. A master push publishes only when release-needed is true and
+  # Linux, Windows and macOS all succeeded. A skipped or failed platform does
+  # not publish. An existing tag is left untouched.
   publish:
-    needs: [package-linux, package]
-    if: (!cancelled()) && github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.package-linux.result == 'success' && needs.package.result == 'success'
+    needs: [release-needed, package-linux, package]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/master' && needs.release-needed.result == 'success' && needs.release-needed.outputs.needed == 'true') &&
+      needs.package-linux.result == 'success' &&
+      needs.package.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -283,8 +354,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          BASE=$(node -p "require('./package.json').version")
+          BASE=$(node .github/scripts/release-needed.js --read-version < package.json)
           TAG="v${BASE}"
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null
+          status=$?
+          set -e
+          flag=$(node .github/scripts/release-needed.js --tag-status "$status")
+          if [ "$flag" = "yes" ]; then
+            echo "Tag ${TAG} already exists; skipping publish"
+            exit 0
+          fi
           NOTES=$(git log -1 --pretty=%B)
           shopt -s nullglob
           files=(dist-releases/*)
@@ -292,11 +372,8 @@ jobs:
             echo "No release artifacts downloaded" >&2
             exit 1
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            gh release create "$TAG" "${files[@]}" \
-              --target "$GITHUB_SHA" \
-              --title "OpenMarket ${TAG}" \
-              --notes "$NOTES"
-          fi
+          echo "Creating GitHub release ${TAG}"
+          gh release create "$TAG" "${files[@]}" \
+            --target "$GITHUB_SHA" \
+            --title "OpenMarket ${TAG}" \
+            --notes "$NOTES"
