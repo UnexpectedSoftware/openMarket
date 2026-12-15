@@ -12,7 +12,7 @@
     "test:ui": "playwright test",
     "test:bombadil": "node e2e/bombadil/run.js",
     "typecheck": "tsc -p tsconfig.json",
-    "coverage": "c8 --reporter=lcov --reporter=text-summary --include \"src/openMarket/**\" npm test",
+    "coverage": "c8 --reporter=lcov --reporter=text-summary --include \"src/openMarket/**\" --include \".github/scripts/**\" npm test",
     "crap": "npm run coverage && tools/quality/crapper/crapper --use-existing-coverage -s src/openMarket",
     "dry": "tools/quality/dryer/dryer -s src/openMarket",
     "mutate": "tools/quality/mutator/mutator --use-existing-coverage",
