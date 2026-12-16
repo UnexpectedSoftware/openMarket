@@ -3,7 +3,7 @@
 Checklist:
 1. Aggregate `domain/<ctx>/<Name>.js` (if it's new)
 2. Port `domain/<ctx>/<Name>Repository.js`. Collection methods only.
-3. Table in `infrastructure/service/SqliteConnection.js` → `SCHEMA` (`CREATE TABLE IF NOT EXISTS`). For a column on an existing table, use `ensureColumn(...)` in the constructor.
+3. Table in `infrastructure/service/SqliteConnection.js` → `SCHEMA` (`CREATE TABLE IF NOT EXISTS`). For a column on an existing table, use `ensureColumn(...)` in the constructor. A file database (not `:memory:`) is opened with the durability settings below, before `SCHEMA` runs.
 4. Mapper `infrastructure/<ctx>/Sql<Name>Mapper.js`
 5. Adapter `infrastructure/<ctx>/Sqlite<Name>Repository.js` with `/** @implements {<Name>Repository} */`
 6. Container: `_<name>Mapper()`, `_<name>Repository()`
@@ -79,6 +79,14 @@ CREATE TABLE IF NOT EXISTS supplier (
   nif TEXT
 );
 ```
+
+File database settings, applied in `SqliteConnection` before any schema write. `:memory:` is left on the driver defaults (unit tests).
+
+- `PRAGMA quick_check` must return `ok`. A throw (`SQLITE_NOTADB` / `SQLITE_CORRUPT`) or any other result becomes `DatabaseDamagedError` with user message `La base de datos está dañada. Restaura una copia de seguridad.` The handle is closed and `SCHEMA` does not run.
+- `PRAGMA journal_mode = WAL` (after the check: switching the journal writes the file header).
+- `PRAGMA synchronous = FULL`.
+- `PRAGMA busy_timeout = 5000`.
+- `PRAGMA foreign_key_check` before foreign keys are enforced. No violations: `PRAGMA foreign_keys = ON`. Violations: `PRAGMA foreign_keys = OFF` (node:sqlite turns them on at open, so skipping `ON` would still enforce them), log `ForeignKeysNotEnforcedError` at `warn` with the table names only, and keep going.
 
 ```js
 // src/openMarket/infrastructure/supplier/SqlSupplierMapper.js
