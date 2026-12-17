@@ -4,8 +4,15 @@ import { DatabaseSync } from 'node:sqlite';
 import Money from '../../domain/money/Money';
 import Quantity from '../../domain/money/Quantity';
 import VatBreakdown from '../../domain/tax/VatBreakdown';
+import DatabaseDamagedError from '../../domain/error/DatabaseDamagedError';
+import ForeignKeysNotEnforcedError from '../../domain/error/ForeignKeysNotEnforcedError';
+import {raise, record} from '../logging/ErrorLog';
 import SystemClock from './SystemClock';
 import sqliteDatabasePath from './sqliteDatabasePath';
+
+const BUSY_TIMEOUT_MS = 5000;
+const SQLITE_CORRUPT = 11;
+const SQLITE_NOTADB = 26;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS category (
@@ -566,6 +573,115 @@ function ensureUniqueInvoiceOrder(database) {
   database.exec('CREATE UNIQUE INDEX invoice_order_id ON invoice (order_id)');
 }
 
+/**
+ * A file database gets WAL, a full sync, a busy timeout and foreign keys.
+ * `:memory:` stays as the driver opened it; unit tests use that path.
+ * @param {string} databasePath
+ * @returns {import('node:sqlite').DatabaseSync}
+ */
+function openDatabase(databasePath) {
+  const database = openHandle(databasePath);
+  if (databasePath === ':memory:') {
+    return database;
+  }
+  try {
+    configureFileDatabase(database);
+    return database;
+  } catch (error) {
+    closeQuietly(database);
+    throw error;
+  }
+}
+
+/**
+ * @param {string} databasePath
+ * @returns {import('node:sqlite').DatabaseSync}
+ */
+function openHandle(databasePath) {
+  try {
+    return new DatabaseSync(databasePath);
+  } catch (error) {
+    if (databasePath !== ':memory:' && isCorruptDatabase(error)) {
+      raise(new DatabaseDamagedError({cause: error}));
+    }
+    throw error;
+  }
+}
+
+/**
+ * Integrity first, then durability, then foreign keys. `quick_check` runs
+ * before WAL because switching the journal writes the file header.
+ * @param {import('node:sqlite').DatabaseSync} database
+ */
+function configureFileDatabase(database) {
+  assertIntact(database);
+  database.exec('PRAGMA journal_mode = WAL');
+  database.exec('PRAGMA synchronous = FULL');
+  database.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  applyForeignKeys(database);
+}
+
+/**
+ * @param {import('node:sqlite').DatabaseSync} database
+ */
+function assertIntact(database) {
+  let status;
+  try {
+    const row = database.prepare('PRAGMA quick_check').get();
+    status = row && row.quick_check;
+  } catch (error) {
+    raise(new DatabaseDamagedError({cause: error}));
+  }
+  if (status !== 'ok') {
+    raise(new DatabaseDamagedError({detail: status}));
+  }
+}
+
+/**
+ * `node:sqlite` enables foreign keys on open. A file that already has
+ * violations is turned off, or the next write fails and the shop stops.
+ * @param {import('node:sqlite').DatabaseSync} database
+ */
+function applyForeignKeys(database) {
+  const violations = database.prepare('PRAGMA foreign_key_check').all();
+  if (violations.length === 0) {
+    database.exec('PRAGMA foreign_keys = ON');
+    return;
+  }
+  database.exec('PRAGMA foreign_keys = OFF');
+  record(new ForeignKeysNotEnforcedError({tables: violatedTables(violations)}));
+}
+
+/**
+ * Table names only. Row ids and parent keys stay out of the log.
+ * @param {Array<{table?: string}>} rows
+ * @returns {string[]}
+ */
+function violatedTables(rows) {
+  const names = rows.map(row => row.table);
+  return Array.from(new Set(names)).sort();
+}
+
+/**
+ * @param {*} error
+ * @returns {boolean}
+ */
+function isCorruptDatabase(error) {
+  const code = error && error.errcode;
+  return code === SQLITE_CORRUPT || code === SQLITE_NOTADB;
+}
+
+/**
+ * @param {{close: Function}} database
+ */
+function closeQuietly(database) {
+  try {
+    database.close();
+  } catch (error) {
+    // A damaged file can refuse close. The typed error is already on its way out.
+  }
+}
+
 export default class SqliteConnection {
   /**
    * @param {{filename?: string}} [options]
@@ -575,7 +691,7 @@ export default class SqliteConnection {
     if (databasePath !== ':memory:') {
       fs.mkdirSync(path.dirname(databasePath), {recursive: true});
     }
-    this._database = new DatabaseSync(databasePath);
+    this._database = openDatabase(databasePath);
     this._database.exec(SCHEMA);
     ensureColumn(this._database, 'category', 'image_name', 'TEXT');
     ensureColumn(this._database, 'product', 'image_name', 'TEXT');
