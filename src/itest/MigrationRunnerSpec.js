@@ -366,23 +366,76 @@ function readOrder(connection, id) {
 /**
  * Builds the file with the v1.30.0 application: its connection creates the
  * schema, then its order repository saves one sale. The current use cases
- * cannot produce that older schema.
+ * cannot produce that older schema. CI checks out one commit, so the tag is
+ * fetched when this clone does not have it.
  * @param {string} filename
  */
 function buildV130Shop(filename) {
+  const source = v130Source();
+  const script = path.join(source, '_build_v130_shop.js');
+  fs.writeFileSync(script, V130_SCRIPT);
+  runV130Script(source, script, filename);
+}
+
+/**
+ * @returns {string}
+ */
+function v130Source() {
   const repo = path.resolve(__dirname, '../..');
   const source = path.join(os.tmpdir(), 'openmarket-v1.30.0-src');
   const marker = path.join(source, 'src/openMarket/infrastructure/service/SqliteConnection.js');
-  if (!fs.existsSync(marker)) {
-    execFileSync('git', ['worktree', 'prune'], {cwd: repo, stdio: 'pipe'});
-    fs.rmSync(source, {recursive: true, force: true});
-    execFileSync('git', ['worktree', 'add', '--detach', source, 'v1.30.0'], {
-      cwd: repo,
-      stdio: 'pipe'
-    });
+  if (fs.existsSync(marker)) {
+    return source;
   }
-  const script = path.join(source, '_build_v130_shop.js');
-  fs.writeFileSync(script, V130_SCRIPT);
+  ensureV130Tag(repo);
+  git(repo, ['worktree', 'prune']);
+  fs.rmSync(source, {recursive: true, force: true});
+  git(repo, ['worktree', 'add', '--detach', source, 'v1.30.0']);
+  return source;
+}
+
+/**
+ * @param {string} repo
+ */
+function ensureV130Tag(repo) {
+  if (tagExists(repo)) {
+    return;
+  }
+  git(repo, ['fetch', '--depth', '1', 'origin', 'tag', 'v1.30.0']);
+}
+
+/**
+ * @param {string} repo
+ * @returns {boolean}
+ */
+function tagExists(repo) {
+  try {
+    git(repo, ['rev-parse', '--verify', '--quiet', 'v1.30.0^{commit}']);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
+ * @param {string} repo
+ * @param {string[]} args
+ */
+function git(repo, args) {
+  execFileSync('git', args, {
+    cwd: repo,
+    stdio: 'pipe',
+    env: Object.assign({}, process.env, {GIT_TERMINAL_PROMPT: '0'})
+  });
+}
+
+/**
+ * @param {string} source
+ * @param {string} script
+ * @param {string} filename
+ */
+function runV130Script(source, script, filename) {
+  const repo = path.resolve(__dirname, '../..');
   try {
     execFileSync(process.execPath, [
       '-r', path.join(repo, 'node_modules/@babel/register'),
