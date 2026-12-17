@@ -1,4 +1,4 @@
-import {dropInvoiceGuards, installInvoiceGuards} from '../service/SqliteConnection';
+import {dropInvoiceGuards, installInvoiceGuards} from '../persistence/migrations/invoiceGuards';
 
 /**
  * Deletes the shop rows a demo reset replaces. Schema migrations stay.
