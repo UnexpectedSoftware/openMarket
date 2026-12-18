@@ -41,7 +41,9 @@ const BANNED_SUFFIXES = /(Store|Dao|DAO|Manager|Helper)\.js$/;
 const BANNED_SUFFIX_ALLOWED = [
   'infrastructure/service/ImageStore.js',  // file storage for photos, not aggregate persistence
   'domain/plugin/SecretStore.js',          // encrypted setting capability, not an aggregate
-  'infrastructure/plugins/SafeStorageSecretStore.js'
+  'infrastructure/plugins/SafeStorageSecretStore.js',
+  'domain/backup/ShopBackupStore.js',      // file copies of the shop database, not an aggregate
+  'infrastructure/backup/SqliteShopBackupStore.js'
 ];
 
 /** Existing debt, as "from -> to". Delete a line when you fix it. Never add one without Victor's OK. */

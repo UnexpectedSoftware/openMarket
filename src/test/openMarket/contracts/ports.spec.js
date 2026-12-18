@@ -24,6 +24,7 @@ import AppearancePreferencesRepository from '../../../openMarket/domain/appearan
 import SellPreferencesRepository from '../../../openMarket/domain/shop/SellPreferencesRepository';
 import PrinterSettingsRepository from '../../../openMarket/domain/shop/PrinterSettingsRepository';
 import LanguagePreferencesRepository from '../../../openMarket/domain/shop/LanguagePreferencesRepository';
+import ShopBackupStore from '../../../openMarket/domain/backup/ShopBackupStore';
 
 import RandomUUIDIdentity from '../../../openMarket/domain/RandomUUIDIdentity';
 import SequentialIdentity from '../../../openMarket/infrastructure/service/SequentialIdentity';
@@ -50,6 +51,7 @@ import SqliteAppearancePreferencesRepository from '../../../openMarket/infrastru
 import SqliteSellPreferencesRepository from '../../../openMarket/infrastructure/shop/SqliteSellPreferencesRepository';
 import SqlitePrinterSettingsRepository from '../../../openMarket/infrastructure/shop/SqlitePrinterSettingsRepository';
 import SqliteLanguagePreferencesRepository from '../../../openMarket/infrastructure/shop/SqliteLanguagePreferencesRepository';
+import SqliteShopBackupStore from '../../../openMarket/infrastructure/backup/SqliteShopBackupStore';
 
 describe('ports and adapters', () => {
   describeContract(Identity, RandomUUIDIdentity);
@@ -77,4 +79,5 @@ describe('ports and adapters', () => {
   describeContract(SellPreferencesRepository, SqliteSellPreferencesRepository);
   describeContract(PrinterSettingsRepository, SqlitePrinterSettingsRepository);
   describeContract(LanguagePreferencesRepository, SqliteLanguagePreferencesRepository);
+  describeContract(ShopBackupStore, SqliteShopBackupStore);
 });
