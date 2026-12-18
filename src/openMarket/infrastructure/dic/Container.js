@@ -90,6 +90,11 @@ import SqliteAppearancePreferencesRepository from "../appearance/SqliteAppearanc
 import GetAppearancePreferences from "../../application/service/appearance/GetAppearancePreferences";
 import ChangeTheme from "../../application/service/appearance/ChangeTheme";
 import ChangeLayout from "../../application/service/appearance/ChangeLayout";
+import CreateBackup from "../../application/service/backup/CreateBackup";
+import ListBackups from "../../application/service/backup/ListBackups";
+import SqliteShopBackupStore from "../backup/SqliteShopBackupStore";
+import backupsDirectory from "../backup/backupsDirectory";
+import appVersion from "../backup/appVersion";
 const env = process.env.NODE_ENV
 
 class Container {
@@ -696,6 +701,38 @@ class Container {
       recordError: record,
       secretStore: this.getInstance({key: 'secretStore'}),
       receiptSlots: this.getInstance({key: 'receiptSlots'})
+    });
+  }
+
+  /**
+   * @returns {SqliteShopBackupStore}
+   */
+  _shopBackupStore() {
+    return new SqliteShopBackupStore({
+      connection: this.getInstance({key: 'sqliteConnection'}),
+      clock: this.getInstance({key: 'clock'}),
+      directory: backupsDirectory(),
+      appVersion: appVersion()
+    });
+  }
+
+  /**
+   * @returns {CreateBackup}
+   */
+  _createBackup() {
+    return new CreateBackup({
+      shopBackupStore: this.getInstance({key: 'shopBackupStore'}),
+      clock: this.getInstance({key: 'clock'}),
+      domainEventBus: this.getInstance({key: 'domainEventBus'})
+    });
+  }
+
+  /**
+   * @returns {ListBackups}
+   */
+  _listBackups() {
+    return new ListBackups({
+      shopBackupStore: this.getInstance({key: 'shopBackupStore'})
     });
   }
 

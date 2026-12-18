@@ -223,6 +223,21 @@ Saved by `CreateOrUpdateProduct` when the barcode is not already stored, inside 
 {"barcode": "0001", "name": "Coca-Cola"}
 ```
 
+### `BackupCreated`
+
+Recorded and raised by `CreateBackup` after the copy is written, the integrity check passes, and retention has removed expired copies. The event is not stored. The backup folder is the durable record, and writing a row after the snapshot would not be part of that copy.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Backup folder name |
+| `reason` | `MANUAL`, `STARTUP`, `DAILY`, `BEFORE_MIGRATION`, `BEFORE_IMPORT`, or `BEFORE_RESTORE` |
+| `createdAt` | ISO-8601 UTC instant from the clock |
+| `size` | Bytes of the copied database and images |
+
+```json
+{"id": "20240615-121500-MANUAL", "reason": "MANUAL", "createdAt": "2024-06-15T10:15:00.000Z", "size": 4096}
+```
+
 ## What stays unaware of the tables
 
 Use cases, entities, and `ofType` listeners do not import the repository. They save, record, raise, or subscribe through `DomainEventBus`. `SqliteDomainEventRepository` only saves and finds rows. Retries and dead letters stay on the bus. The dispatcher owns the claim transaction. The container wires the repository, `RandomUUIDIdentity`, `SystemClock`, the error log, and the dispatcher.
