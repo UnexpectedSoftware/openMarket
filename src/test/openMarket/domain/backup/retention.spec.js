@@ -165,6 +165,7 @@ function backup(id, createdAt, reason) {
     reason,
     appVersion: '1.30.1',
     schemaVersion: 1,
+    schemaMigrations: ['recorded'],
     size: 1
   });
 }

@@ -61,6 +61,7 @@ class OpenMarket {
     this.deps.set('appearance_change_layout_use_case', container.getInstance({key:'changeLayout'}));
     this.deps.set('backup_create_use_case', container.getInstance({key:'createBackup'}));
     this.deps.set('backup_list_use_case', container.getInstance({key:'listBackups'}));
+    this.deps.set('backup_restore_use_case', container.getInstance({key:'restoreBackup'}));
     container.getInstance({key:'pluginHost'}).start();
     container.getInstance({key:'recordProductSales'}).start();
     container.getInstance({key:'domainEventDispatcher'}).start();

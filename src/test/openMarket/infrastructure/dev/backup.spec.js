@@ -67,6 +67,7 @@ function sample() {
     reason: BackupReason.MANUAL,
     appVersion: '1.30.1',
     schemaVersion: 1,
+    schemaMigrations: ['money_integer_cents'],
     size: 40
   });
 }

@@ -7,8 +7,16 @@ import VatBreakdown from '../../domain/tax/VatBreakdown';
 import DatabaseDamagedError from '../../domain/error/DatabaseDamagedError';
 import ForeignKeysNotEnforcedError from '../../domain/error/ForeignKeysNotEnforcedError';
 import {raise, record} from '../logging/ErrorLog';
+import applyPendingRestore from '../backup/pendingRestore';
 import SystemClock from './SystemClock';
 import sqliteDatabasePath from './sqliteDatabasePath';
+import {
+  ISSUER_MIGRATION,
+  MONEY_CENTS_MIGRATION,
+  ORDER_LINE_KIND_MIGRATION,
+  ORDER_PAYMENT_MIGRATION,
+  VAT_RATES_MIGRATION
+} from './knownSchemaMigrations';
 
 const BUSY_TIMEOUT_MS = 5000;
 const SQLITE_CORRUPT = 11;
@@ -208,8 +216,6 @@ function historicalLineCents(price, quantity) {
   return storedCents(euros);
 }
 
-const VAT_RATES_MIGRATION = 'vat_rates_v1';
-
 /**
  * Gives every product, order line and invoice line a 21 % S1 rate, and stores
  * one 21 % breakdown for invoices that were issued before VAT existed.
@@ -289,8 +295,6 @@ function migrateVatRates(database) {
   );
 }
 
-const ISSUER_MIGRATION = 'invoice_issuer_v1';
-
 /**
  * Adds the local issue date and leaves issuer_json null on invoices that
  * were issued before the shop profile existed.
@@ -347,9 +351,6 @@ function tableColumns(database, table) {
 function hasColumn(database, table, column) {
   return tableColumns(database, table).some(columnInfo => columnInfo.name === column);
 }
-
-const ORDER_LINE_KIND_MIGRATION = 'order_line_kind_v1';
-const ORDER_PAYMENT_MIGRATION = 'order_payment_v1';
 
 /**
  * Adds the payment columns. Existing orders stay unpaid (all three null).
@@ -467,8 +468,6 @@ function backfillInvoiceLineAmounts(database) {
     update.run(amount.toEuros(), row.invoice_id, row.position);
   });
 }
-
-const MONEY_CENTS_MIGRATION = 'money_integer_cents';
 
 /**
  * Copies stored euro amounts into integer cents. Issued invoice amounts are
@@ -689,7 +688,9 @@ export default class SqliteConnection {
   constructor({filename} = {}) {
     const databasePath = filename || sqliteDatabasePath();
     if (databasePath !== ':memory:') {
-      fs.mkdirSync(path.dirname(databasePath), {recursive: true});
+      const directory = path.dirname(databasePath);
+      fs.mkdirSync(directory, {recursive: true});
+      applyPendingRestore(directory);
     }
     this._database = openDatabase(databasePath);
     this._database.exec(SCHEMA);
