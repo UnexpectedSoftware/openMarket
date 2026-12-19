@@ -143,6 +143,7 @@ function sample(id, createdAt, reason) {
     reason,
     appVersion: '1.30.1',
     schemaVersion: 2,
+    schemaMigrations: ['money_integer_cents', 'vat_rates_v1'],
     size: 100
   });
 }

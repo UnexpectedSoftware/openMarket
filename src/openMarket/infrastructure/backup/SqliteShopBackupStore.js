@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import {backup, DatabaseSync} from 'node:sqlite';
+import {backup} from 'node:sqlite';
 import * as Rx from 'rxjs';
 import 'rxjs/add/observable/defer';
 import 'rxjs/add/observable/fromPromise';
@@ -14,18 +14,22 @@ import Backup, {assertBackupId} from '../../domain/backup/Backup';
 import {assertBackupReason} from '../../domain/backup/BackupReason';
 import BackupFailedError from '../../domain/backup/BackupFailedError';
 import BackupNotFoundError from '../../domain/backup/BackupNotFoundError';
-import BackupVerificationFailedError from '../../domain/backup/BackupVerificationFailedError';
+import RestoreFailedError from '../../domain/backup/RestoreFailedError';
 import observableError from '../logging/observableError';
 import {raise, rethrow} from '../logging/ErrorLog';
+import {
+  DATABASE_FILE,
+  IMAGE_FOLDERS,
+  MANIFEST_FILE,
+  PENDING_RESTORE_MARKER,
+  SCHEMA_MIGRATIONS_SQL,
+  assertIntact,
+  readSchemaMigrationNames
+} from './backupFile';
+import stageBackup from './stageBackup';
 /** @typedef {import('../../domain/backup/ShopBackupStore').default} ShopBackupStore */
 /** @typedef {import('../../domain/Clock').default} Clock */
 /** @typedef {import('../service/SqliteConnection').default} SqliteConnection */
-
-const DATABASE_FILE = 'openmarket.sqlite';
-const MANIFEST_FILE = 'manifest.json';
-const SCHEMA_MIGRATIONS_SQL = 'SELECT name FROM schema_migration ORDER BY name';
-const INTEGRITY_SQL = 'PRAGMA integrity_check';
-const IMAGE_FOLDERS = ['category-images', 'product-images'];
 
 /**
  * Online backup of the open shop database, plus the image folders beside it.
@@ -114,6 +118,53 @@ export default class SqliteShopBackupStore {
   }
 
   /**
+   * @param {{id: string}} params
+   * @returns {import('rxjs/Observable').Observable<string[]>}
+   */
+  schemaMigrations({id}) {
+    return Rx.Observable.defer(() => {
+      const databasePath = path.join(this._folder(id), DATABASE_FILE);
+      if (!fs.existsSync(databasePath)) {
+        raise(new BackupNotFoundError({id}));
+      }
+      return Rx.Observable.of(readSchemaMigrationNames(id, databasePath));
+    });
+  }
+
+  /**
+   * @returns {import('rxjs/Observable').Observable<boolean>}
+   */
+  restorePending() {
+    return Rx.Observable.defer(() => {
+      const marker = path.join(databaseDirectoryOf(this._database), PENDING_RESTORE_MARKER);
+      return Rx.Observable.of(fs.existsSync(marker));
+    });
+  }
+
+  /**
+   * @param {{id: string, stagedAt: string}} params
+   * @returns {import('rxjs/Observable').Observable<null>}
+   */
+  stageRestore({id, stagedAt}) {
+    return Rx.Observable.defer(() => {
+      try {
+        stageBackup({
+          backupFolder: this._folder(id),
+          shopDirectory: databaseDirectoryOf(this._database),
+          backupId: id,
+          stagedAt
+        });
+      } catch (error) {
+        if (error instanceof AppError) {
+          throw error;
+        }
+        raise(new RestoreFailedError({id, operation: 'stage', cause: error}));
+      }
+      return Rx.Observable.of(null);
+    });
+  }
+
+  /**
    * @param {string} reason
    * @returns {import('rxjs/Observable').Observable<Backup>}
    */
@@ -150,6 +201,7 @@ export default class SqliteShopBackupStore {
       reason,
       appVersion: this._appVersion,
       schemaVersion: schema.schemaVersion,
+      schemaMigrations: schema.schemaMigrations,
       size
     });
     writeManifest({folder, stored, schemaMigrations: schema.schemaMigrations, files});
@@ -185,6 +237,7 @@ export default class SqliteShopBackupStore {
  * @property {string} reason
  * @property {string} appVersion
  * @property {number} schemaVersion
+ * @property {string[]} schemaMigrations
  * @property {number} size
  */
 
@@ -216,6 +269,7 @@ function backupFromManifest(parsed, id) {
     reason: parsed.reason,
     appVersion: parsed.appVersion,
     schemaVersion: parsed.schemaVersion,
+    schemaMigrations: parsed.schemaMigrations,
     size: parsed.size
   });
 }
@@ -354,61 +408,6 @@ function walkFiles(folder) {
     }
   });
   return found;
-}
-
-/**
- * @param {string} id
- * @param {string} databasePath
- * @returns {void}
- */
-function assertIntact(id, databasePath) {
-  /** @type {DatabaseSync | null} */
-  let copy = null;
-  try {
-    copy = new DatabaseSync(databasePath, {readOnly: true});
-    const rows = copy.prepare(INTEGRITY_SQL).all();
-    if (!integrityOk(rows)) {
-      raise(new BackupVerificationFailedError({id, detail: integrityDetail(rows)}));
-    }
-  } catch (error) {
-    if (error instanceof AppError) {
-      throw error;
-    }
-    raise(new BackupVerificationFailedError({id, cause: error}));
-  } finally {
-    closeQuietly(copy);
-  }
-}
-
-/**
- * @param {Array<{integrity_check?: string}>} rows
- * @returns {boolean}
- */
-function integrityOk(rows) {
-  return rows.length === 1 && rows[0].integrity_check === 'ok';
-}
-
-/**
- * @param {Array<{integrity_check?: string}>} rows
- * @returns {string}
- */
-function integrityDetail(rows) {
-  return rows.map(row => row.integrity_check).filter(value => typeof value === 'string').join('; ');
-}
-
-/**
- * @param {DatabaseSync | null} copy
- * @returns {void}
- */
-function closeQuietly(copy) {
-  if (!copy) {
-    return;
-  }
-  try {
-    copy.close();
-  } catch (error) {
-    // A damaged file can refuse close. The typed error is already on its way out.
-  }
 }
 
 /**
