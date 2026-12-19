@@ -5,13 +5,17 @@ import InvalidBackupError from '../../../../openMarket/domain/backup/InvalidBack
 import BackupNotFoundError from '../../../../openMarket/domain/backup/BackupNotFoundError';
 import BackupVerificationFailedError from '../../../../openMarket/domain/backup/BackupVerificationFailedError';
 import BackupFailedError from '../../../../openMarket/domain/backup/BackupFailedError';
+import UnknownBackupSchemaError from '../../../../openMarket/domain/backup/UnknownBackupSchemaError';
+import RestoreAlreadyPendingError from '../../../../openMarket/domain/backup/RestoreAlreadyPendingError';
+import RestoreFailedError from '../../../../openMarket/domain/backup/RestoreFailedError';
 import ErrorCode from '../../../../openMarket/domain/error/ErrorCode';
 
 describe('ShopBackupStore port', () => {
   const store = new ShopBackupStore();
-  ['create', 'list', 'remove', 'verify'].forEach(method => {
+  ['create', 'list', 'remove', 'verify', 'schemaMigrations', 'restorePending', 'stageRestore'].forEach(method => {
     it(`requires ${method}()`, () => {
-      const call = method === 'list' ? () => store.list() : () => store[method]({});
+      const noArgs = method === 'list' || method === 'restorePending';
+      const call = noArgs ? () => store[method]() : () => store[method]({});
       expect(call).to.throw(`ShopBackupStore#${method} must be implemented`);
     });
   });
@@ -72,6 +76,38 @@ describe('backup errors', () => {
     expect(error.userMessage).to.equal('The backup could not be written');
     expect(error.level).to.equal('error');
     expect(error.context).to.deep.equal({id: 'copy', operation: 'create'});
+    expect(error.cause).to.equal(cause);
+  });
+
+  it('names the migrations a newer backup brought with it', () => {
+    const error = new UnknownBackupSchemaError({id: 'copy', migrations: ['future_v1']});
+
+    expect(error.code).to.equal(ErrorCode.BACKUP_SCHEMA_UNKNOWN);
+    expect(error.message).to.equal('Backup copy has schema migrations this version does not know');
+    expect(error.userMessage).to.equal('This backup was made by a newer version');
+    expect(error.level).to.equal('warn');
+    expect(error.context).to.deep.equal({id: 'copy', migrations: ['future_v1']});
+  });
+
+  it('tells the shop to restart when a restore is already waiting', () => {
+    const error = new RestoreAlreadyPendingError({id: 'copy'});
+
+    expect(error.code).to.equal(ErrorCode.RESTORE_ALREADY_PENDING);
+    expect(error.message).to.equal('A restore is already waiting for the next start');
+    expect(error.userMessage).to.equal('Restart OpenMarket to finish the restore already waiting');
+    expect(error.level).to.equal('warn');
+    expect(error.context).to.deep.equal({id: 'copy'});
+  });
+
+  it('describes a restore that could not be staged', () => {
+    const cause = new Error('disk full');
+    const error = new RestoreFailedError({id: 'copy', operation: 'stage', cause});
+
+    expect(error.code).to.equal(ErrorCode.RESTORE_FAILED);
+    expect(error.message).to.equal('The restore could not be prepared');
+    expect(error.userMessage).to.equal('The restore could not be prepared');
+    expect(error.level).to.equal('error');
+    expect(error.context).to.deep.equal({id: 'copy', operation: 'stage'});
     expect(error.cause).to.equal(cause);
   });
 });

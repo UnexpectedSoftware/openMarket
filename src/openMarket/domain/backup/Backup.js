@@ -1,7 +1,7 @@
 import {assertBackupReason} from './BackupReason';
+import assertInstant from './instant';
 import InvalidBackupError from './InvalidBackupError';
 
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,120}$/;
 
 /**
@@ -16,15 +16,17 @@ export default class Backup {
    * @param {string} params.reason
    * @param {string} params.appVersion
    * @param {number} params.schemaVersion count of applied schema migrations
+   * @param {string[]} params.schemaMigrations those migration names
    * @param {number} params.size bytes of the copied database and images
    */
-  constructor({id, createdAt, reason, appVersion, schemaVersion, size}) {
+  constructor({id, createdAt, reason, appVersion, schemaVersion, schemaMigrations, size}) {
     assertBackupReason(reason);
     this._id = assertBackupId(id);
-    this._createdAt = requireInstant(createdAt);
+    this._createdAt = assertInstant(createdAt, 'createdAt');
     this._reason = reason;
     this._appVersion = requireVersion(appVersion);
     this._schemaVersion = requireCount(schemaVersion, 'schemaVersion');
+    this._schemaMigrations = Object.freeze(requireMigrations(schemaMigrations, this._schemaVersion));
     this._size = requireCount(size, 'size');
     Object.freeze(this);
   }
@@ -54,6 +56,14 @@ export default class Backup {
     return this._schemaVersion;
   }
 
+  /**
+   * A copy, so a caller cannot change the names this backup was stored with.
+   * @returns {string[]}
+   */
+  get schemaMigrations() {
+    return this._schemaMigrations.slice();
+  }
+
   /** @returns {number} */
   get size() {
     return this._size;
@@ -77,17 +87,6 @@ export function assertBackupId(id) {
  * @param {string} value
  * @returns {string}
  */
-function requireInstant(value) {
-  if (typeof value !== 'string' || !INSTANT.test(value) || !Number.isFinite(Date.parse(value))) {
-    throw new InvalidBackupError({field: 'createdAt'});
-  }
-  return value;
-}
-
-/**
- * @param {string} value
- * @returns {string}
- */
 function requireVersion(value) {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new InvalidBackupError({field: 'appVersion'});
@@ -105,4 +104,24 @@ function requireCount(value, field) {
     throw new InvalidBackupError({field});
   }
   return value;
+}
+
+/**
+ * The recorded migration names. The count and the list describe the same set.
+ * @param {string[]} migrations
+ * @param {number} schemaVersion
+ * @returns {string[]}
+ */
+function requireMigrations(migrations, schemaVersion) {
+  if (!Array.isArray(migrations) || migrations.length !== schemaVersion) {
+    throw new InvalidBackupError({field: 'schemaMigrations'});
+  }
+  const seen = new Set();
+  migrations.forEach(name => {
+    if (typeof name !== 'string' || name.trim() === '' || seen.has(name)) {
+      throw new InvalidBackupError({field: 'schemaMigrations'});
+    }
+    seen.add(name);
+  });
+  return migrations.slice();
 }

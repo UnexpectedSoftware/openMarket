@@ -2,7 +2,7 @@
 
 The shop keeps one SQLite file, `openmarket.sqlite`, and image folders beside it. A backup is a consistent copy of that file plus those folders. Plugin tables in the same file, such as `verifactu_registration`, are included because the copy is the whole file.
 
-Automatic copies, restore, and the settings screen are separate work. This document is the folder layout and the retention rule.
+Automatic copies and the settings screen are separate work. This document is the folder layout, the retention rule, and restore.
 
 ## Where they live
 
@@ -30,7 +30,7 @@ On Linux the shop data directory is `~/.config/OpenMarket` (Electron's user-data
 | `DAILY` | A later daily trigger |
 | `BEFORE_MIGRATION` | A later copy before schema migrations |
 | `BEFORE_IMPORT` | A later copy before an external data load |
-| `BEFORE_RESTORE` | A later copy before a restore |
+| `BEFORE_RESTORE` | `npm run restore`, before the files are swapped |
 
 The database file is written with SQLite's online `backup()` API while the app is running. Rows that are committed are in the copy. A write that has not committed is not.
 
@@ -71,3 +71,20 @@ npm run backup
 ```
 
 That runs `CreateBackup` with reason `MANUAL` against the same user-data directory as `npm run dev`. The line it prints names the folder id, the size, and the backups directory.
+
+## Restore
+
+Quit OpenMarket before restoring. The command does not replace a database the app still has open.
+
+```bash
+npm run restore -- --list
+npm run restore -- <backup-id>
+```
+
+`--list` prints each backup id, reason, time, and size. `<backup-id>` checks that copy, writes a `BEFORE_RESTORE` backup of the current shop, then copies the database and the image folders beside the live files and writes `<userData>/pending-restore.json`. The open database stays where it is. The command tells you to restart.
+
+The next start reads that marker before it opens the database. It renames the live file aside, then renames the incoming file into place, and does the same for `product-images` and `category-images`. The marker is removed only after the file at the live path passes an integrity check. A crash in the middle leaves one intact copy, and the following start opens that copy, either the previous shop or the restored one.
+
+A backup whose manifest or database names a schema migration this version does not know is refused. Nothing is staged, and the live shop is unchanged. An older backup, with fewer migrations, is restored and then migrated on open the same way any other file is.
+
+A second restore is refused while a marker is still waiting, so two staged copies cannot be mixed. Restart first.

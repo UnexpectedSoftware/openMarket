@@ -5,10 +5,7 @@ import path from 'path';
 import {expect} from 'chai';
 import {DatabaseSync} from 'node:sqlite';
 import 'rxjs/add/operator/mergeMap';
-import {Container} from '../openMarket/infrastructure/dic/Container';
-import SqliteConnection from '../openMarket/infrastructure/service/SqliteConnection';
-import SqliteShopBackupStore from '../openMarket/infrastructure/backup/SqliteShopBackupStore';
-import ImageStore from '../openMarket/infrastructure/service/ImageStore';
+import BackupShop from './support/backupShop';
 import FrozenClock from '../test/openMarket/support/FrozenClock';
 import BackupReason from '../openMarket/domain/backup/BackupReason';
 import ErrorCode from '../openMarket/domain/error/ErrorCode';
@@ -20,14 +17,14 @@ const FOLDER_ID = '20240615-121500-MANUAL';
 describe('shop backup', () => {
   /** @type {string} */
   let directory;
-  /** @type {BackupContainer} */
+  /** @type {BackupShop} */
   let shop;
   /** @type {DatabaseSync | null} */
   let writer;
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openmarket-backup-'));
-    shop = new BackupContainer({
+    shop = new BackupShop({
       filename: path.join(directory, 'openmarket.sqlite'),
       clock: new FrozenClock(CREATED_AT),
       directory
@@ -86,6 +83,7 @@ describe('shop backup', () => {
     expect(backup.reason).to.equal('MANUAL');
     expect(backup.appVersion).to.equal('1.30.1');
     expect(backup.schemaVersion).to.be.above(0);
+    expect(backup.schemaMigrations).to.include('money_integer_cents');
     expect(backup.size).to.be.above(0);
 
     const folder = path.join(directory, 'backups', backup.id);
@@ -173,46 +171,4 @@ function whenDone(observable) {
       () => resolve(value)
     );
   });
-}
-
-class BackupContainer extends Container {
-  /**
-   * @param {{filename: string, clock: FrozenClock, directory: string}} options
-   */
-  constructor({filename, clock, directory}) {
-    super({environment: 'test'});
-    this._filename = filename;
-    this._clockInstance = clock;
-    this._directory = directory;
-  }
-
-  /** @returns {import('node:sqlite').DatabaseSync} */
-  get database() {
-    return this.getInstance({key: 'sqliteConnection'}).database;
-  }
-
-  _sqliteConnection() {
-    return new SqliteConnection({filename: this._filename});
-  }
-
-  _clock() {
-    return this._clockInstance;
-  }
-
-  _shopBackupStore() {
-    return new SqliteShopBackupStore({
-      connection: this.getInstance({key: 'sqliteConnection'}),
-      clock: this.getInstance({key: 'clock'}),
-      directory: path.join(this._directory, 'backups'),
-      appVersion: '1.30.1'
-    });
-  }
-
-  _productImageStore() {
-    return new ImageStore({directory: path.join(this._directory, 'product-images')});
-  }
-
-  _categoryImageStore() {
-    return new ImageStore({directory: path.join(this._directory, 'category-images')});
-  }
 }

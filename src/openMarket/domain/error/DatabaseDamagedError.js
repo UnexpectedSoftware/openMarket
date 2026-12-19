@@ -5,7 +5,7 @@ const DAMAGED_MESSAGE = 'La base de datos está dañada. Restaura una copia de s
 
 /**
  * Startup integrity check failed. The shop stops before any write.
- * Restore itself comes later; the text only names the backups folder.
+ * A pending restore is applied before this check. The text names the backups folder.
  */
 export default class DatabaseDamagedError extends AppError {
 

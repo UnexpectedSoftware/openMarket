@@ -1,4 +1,5 @@
 import BackupCreated from './BackupCreated';
+import BackupRestoreScheduled from './BackupRestoreScheduled';
 import CategoryCreated from './CategoryCreated';
 import InvoiceCancelled from './InvoiceCancelled';
 import InvoiceIssued from './InvoiceIssued';
@@ -9,6 +10,7 @@ import ProductWithLowStock from './ProductWithLowStock';
 
 const TYPES = {
   [BackupCreated.type]: BackupCreated,
+  [BackupRestoreScheduled.type]: BackupRestoreScheduled,
   [CategoryCreated.type]: CategoryCreated,
   [InvoiceCancelled.type]: InvoiceCancelled,
   [InvoiceIssued.type]: InvoiceIssued,

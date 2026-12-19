@@ -92,9 +92,11 @@ import ChangeTheme from "../../application/service/appearance/ChangeTheme";
 import ChangeLayout from "../../application/service/appearance/ChangeLayout";
 import CreateBackup from "../../application/service/backup/CreateBackup";
 import ListBackups from "../../application/service/backup/ListBackups";
+import RestoreBackup from "../../application/service/backup/RestoreBackup";
 import SqliteShopBackupStore from "../backup/SqliteShopBackupStore";
 import backupsDirectory from "../backup/backupsDirectory";
 import appVersion from "../backup/appVersion";
+import knownSchemaMigrations from "../service/knownSchemaMigrations";
 const env = process.env.NODE_ENV
 
 class Container {
@@ -733,6 +735,18 @@ class Container {
   _listBackups() {
     return new ListBackups({
       shopBackupStore: this.getInstance({key: 'shopBackupStore'})
+    });
+  }
+
+  /**
+   * @returns {RestoreBackup}
+   */
+  _restoreBackup() {
+    return new RestoreBackup({
+      shopBackupStore: this.getInstance({key: 'shopBackupStore'}),
+      clock: this.getInstance({key: 'clock'}),
+      domainEventBus: this.getInstance({key: 'domainEventBus'}),
+      knownSchemaMigrations: knownSchemaMigrations()
     });
   }
 
