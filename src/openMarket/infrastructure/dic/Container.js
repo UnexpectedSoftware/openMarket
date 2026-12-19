@@ -120,7 +120,9 @@ class Container {
   }
 
   _sqliteConnection() {
-    return new SqliteConnection();
+    return new SqliteConnection({
+      clock: this.getInstance({key: 'clock'})
+    });
   }
 
   _printerConnection(){
